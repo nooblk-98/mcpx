@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { StatusReport } from "@mcpx/core";
-import { LogIn, Pencil, Trash2 } from "lucide-react";
+import { LogIn, Pencil, Trash2, Globe, TerminalSquare } from "lucide-react";
+import { BrandIcon } from "../../components/BrandIcon";
 import { Badge, Button, EmptyState, InlineAlert, Section, SkeletonList, StatusLabel, Switch } from "../../components/ui";
 import { isOAuthServer, syncedClients, transportLabel } from "../../lib/domain";
 import { plural } from "../../lib/format";
@@ -55,7 +56,7 @@ export function ServerDetail({ server, projects, loading, loadError, tokensLoadF
       <PageHeader
         onBack={() => openServer(null)}
         backLabel="Back to servers"
-        title={server.name}
+        title={<span className="title-with-icon"><BrandIcon name={server.name} target={server.target} fallback={server.transport === "http" ? Globe : TerminalSquare} />{server.name}</span>}
         titleAccessory={<StatusLabel tone={server.state.tone}>{server.state.label}</StatusLabel>}
         actions={
           <>

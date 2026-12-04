@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import { isOAuthServer } from "../../lib/domain";
 import { formatTokens } from "../../lib/format";
 import { useNavigation } from "../../shell/navigation";
+import { BrandIcon } from "../../components/BrandIcon";
 import type { ServerView } from "../../hooks/useServers";
 import { useServerToggle } from "./useServerActions";
 
@@ -27,7 +28,7 @@ export function ServerRow({ server, onEdit, onRemove }: ServerRowProps) {
       onOpen={() => openServer(server.name)}
       openLabel={`${server.name}, ${server.state.label}. Open details`}
       tone={server.enabled ? "default" : "muted"}
-      leading={<span className="row-icon"><Icon size={15} strokeWidth={1.75} /></span>}
+      leading={<BrandIcon name={server.name} target={server.target} fallback={Icon} />}
       title={server.name}
       subtitle={server.target}
       meta={

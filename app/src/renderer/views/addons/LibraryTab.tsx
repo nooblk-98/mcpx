@@ -7,6 +7,7 @@ import { errorMessage } from "../../lib/errors";
 import { plural } from "../../lib/format";
 import { useMutation } from "../../lib/query";
 import { useNavigation } from "../../shell/navigation";
+import { BrandIcon } from "../../components/BrandIcon";
 import { refreshStatus, useServers } from "../../hooks/useServers";
 import { reloadMcpLibrary, useMcpLibrary } from "../../hooks/useMcpLibrary";
 
@@ -123,7 +124,7 @@ function LibraryRow({ entry, installedAs, names }: { entry: McpLibraryEntry; ins
 
   return (
     <ListRow
-      leading={<span className="row-icon"><Globe size={15} strokeWidth={1.75} /></span>}
+      leading={<BrandIcon name={entry.id} target={entry.url} fallback={Globe} />}
       title={<>{entry.name}{entry.category && <Badge>{entry.category}</Badge>}</>}
       subtitle={entry.description ? `${entry.description} · ${entry.url}` : entry.url}
       trailing={installedAs ? (

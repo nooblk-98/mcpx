@@ -63,6 +63,8 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react()],
+    // Brand icons and the default catalog live in the repo's mcp-catalog/.
+    server: { fs: { allow: [resolve(__dirname, ".."), resolve(__dirname, "../mcp-catalog")] } },
     define: { ...define, ...telemetryDefine },
     build: {
       sourcemap: productionSourcemap,
