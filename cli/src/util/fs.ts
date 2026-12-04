@@ -26,6 +26,33 @@ function fsyncBestEffort(descriptor: number): void {
   }
 }
 
+function clearReadOnly(target: string): void {
+  let stat: fs.Stats;
+  try { stat = fs.lstatSync(target); } catch { return; }
+  if (stat.isSymbolicLink()) return;
+  if (stat.isDirectory()) {
+    for (const entry of fs.readdirSync(target)) clearReadOnly(path.join(target, entry));
+  }
+  try { fs.chmodSync(target, stat.isDirectory() ? 0o777 : 0o666); } catch { /* best effort */ }
+}
+
+/**
+ * fs.rmSync({ recursive, force }) that also works on Windows trees holding
+ * read-only files (git marks its pack files read-only). Newer Node/Electron
+ * builds fail those with EPERM instead of clearing the attribute.
+ */
+export function removeTree(target: string): void {
+  try {
+    fs.rmSync(target, { recursive: true, force: true });
+    return;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) throw error;
+  }
+  clearReadOnly(target);
+  fs.rmSync(target, { recursive: true, force: true });
+}
+
 export function writeJsonAtomic(filePath: string, data: unknown): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;

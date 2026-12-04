@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { getPluginCacheRoot, ensureDir } from "./paths.js";
+import { removeTree } from "../util/fs.js";
 import type { PluginSource } from "../types.js";
 
 const TMP_PREFIX = "mcpx-acquire-";
@@ -120,11 +121,11 @@ export class PluginCache {
           timeout: 10000,
         });
         const actualSha = stdout.trim();
-        fs.rmSync(path.join(tmpDir, ".git"), { recursive: true, force: true });
+        removeTree(path.join(tmpDir, ".git"));
 
         const finalDest = this.shaDir(srcDir, actualSha);
         if (fs.existsSync(finalDest)) {
-          fs.rmSync(tmpDir, { recursive: true, force: true });
+          removeTree(tmpDir);
           this.updateRef(srcDir, actualSha);
           return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
         }
@@ -140,7 +141,7 @@ export class PluginCache {
           } catch (error) {
             if (!fs.existsSync(finalDest)) throw error;
           }
-          fs.rmSync(tmpDir, { recursive: true, force: true });
+          removeTree(tmpDir);
         } else {
           try {
             fs.renameSync(tmpDir, finalDest);
@@ -152,7 +153,7 @@ export class PluginCache {
         this.updateRef(srcDir, actualSha);
         return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
       } catch (e) {
-        if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
+        if (fs.existsSync(tmpDir)) removeTree(tmpDir);
         throw e;
       }
     }

@@ -16,6 +16,7 @@ import type {
   PluginSource,
 } from "../types.js";
 import { getMarketplaceCacheRoot, ensureDir } from "./paths.js";
+import { removeTree } from "../util/fs.js";
 import { loadConfig } from "./config.js";
 import { mutateConfig } from "./config-store.js";
 import { PluginCache } from "./plugin-cache.js";
@@ -164,10 +165,10 @@ async function acquireSource(source: string): Promise<{ root: string; revision: 
       await execFileAsync("git", ["remote", "add", "origin", git.remote], { cwd: temp, timeout: 10000 });
       await execFileAsync("git", ["fetch", "--depth", "1", "origin", revision], { cwd: temp, timeout: 60000 });
       await execFileAsync("git", ["checkout", "--detach", "FETCH_HEAD"], { cwd: temp, timeout: 10000 });
-      fs.rmSync(path.join(temp, ".git"), { recursive: true, force: true });
+      removeTree(path.join(temp, ".git"));
       fs.renameSync(temp, destination);
     } catch (error) {
-      fs.rmSync(temp, { recursive: true, force: true });
+      removeTree(temp);
       throw error;
     }
     return { root: destination, revision };

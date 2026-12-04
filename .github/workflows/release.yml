@@ -656,7 +656,8 @@ jobs:
           npx --yes @sentry/cli@2.47.0 releases finalize "$SENTRY_RELEASE"
 
       - name: Publish to npm
-        if: needs.orchestrate.outputs.include_cli == 'true'
+        # Opt-in: set repository variable PUBLISH_NPM=true once you own an npm package name.
+        if: needs.orchestrate.outputs.include_cli == 'true' && vars.PUBLISH_NPM == 'true'
         run: npm publish ./cli-tarball/*.tgz --provenance --access public
 
       - name: Download macOS desktop artifacts

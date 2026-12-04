@@ -74,7 +74,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "kwonye",
+        "owner": "nooblk-98",
         "repo": "mcpx"
       }
     ]
