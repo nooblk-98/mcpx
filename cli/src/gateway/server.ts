@@ -12,9 +12,9 @@ import {
   getDefaultEnvironment,
   type StdioServerParameters
 } from "@modelcontextprotocol/client/stdio";
-import { createMcpHandler, ProtocolError, Server, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
+import { createMcpHandler, ProtocolError, Server } from "@modelcontextprotocol/server";
 import { toWebRequest } from "@modelcontextprotocol/node";
-import { MCP_V2_PROTOCOL_VERSION, forwardedMcpParams } from "../core/mcp-v2.js";
+import { MCP_V2_PROTOCOL_VERSION, SERVED_PROTOCOL_VERSIONS, forwardedMcpParams } from "../core/mcp-v2.js";
 import { UPSTREAM_CLIENT_OPTIONS, connectHttpUpstream, paramsForUpstream, type HttpUpstreamTransport } from "../core/upstream-connect.js";
 import { runtimeConfig as loadMergedConfig } from "../core/runtime-snapshot.js";
 import { buildEnrichedPath } from "../core/spawn-env.js";
@@ -35,8 +35,6 @@ import type {
 import { isServerEnabled } from "../types.js";
 import { captureException } from "../core/analytics.js";
 
-/** Protocol revisions the gateway serves to clients: MCP v2 first, then the 2025-era revisions for older clients. */
-const GATEWAY_PROTOCOL_VERSIONS = [MCP_V2_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS.filter(version => version !== MCP_V2_PROTOCOL_VERSION)];
 
 const requestScope = new AsyncLocalStorage<{ signal?: AbortSignal; identity?: string; meta?: Record<string, unknown> }>();
 function diagnosticKey(name: string) { const identity = requestScope.getStore()?.identity; return identity ? `${name}:${identity}` : name; }
@@ -1248,7 +1246,7 @@ function createGatewayMcpHandler(
             extensions: { "io.modelcontextprotocol/skills": {}, "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }
           },
           // v2 first; older clients (e.g. OpenCode) are served statelessly on their own revision.
-          supportedProtocolVersions: GATEWAY_PROTOCOL_VERSIONS
+          supportedProtocolVersions: SERVED_PROTOCOL_VERSIONS
         }
       );
 

@@ -7,15 +7,24 @@ import { listSkills, getSkill, saveSkill, deleteSkill } from "../src/core/skills
 function setupTempEnv(prefix: string) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const oldHome = process.env.HOME;
+  // Client config paths come from APPDATA/LOCALAPPDATA/XDG_CONFIG_HOME, not HOME: isolate them too.
+  const oldHostEnv = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
   const oldConfigHome = process.env.MCPX_CONFIG_HOME;
   
   process.env.HOME = root;
+  process.env.APPDATA = path.join(root, "AppData", "Roaming");
+  process.env.LOCALAPPDATA = path.join(root, "AppData", "Local");
+  delete process.env.XDG_CONFIG_HOME;
   process.env.MCPX_CONFIG_HOME = path.join(root, ".config");
 
   return {
     root,
     restore: () => {
       process.env.HOME = oldHome;
+      for (const [key, value] of Object.entries(oldHostEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
       process.env.MCPX_CONFIG_HOME = oldConfigHome;
       fs.rmSync(root, { recursive: true, force: true });
     }

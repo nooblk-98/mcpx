@@ -7,7 +7,7 @@ import { ensureGatewayToken } from "./registry.js";
 import { getGatewayUrl } from "./sync.js";
 import { getDaemonStatus, startDaemon } from "./daemon.js";
 import { z } from "zod";
-import { MCP_V2_PROTOCOL_VERSION, forwardedMcpParams } from "./mcp-v2.js";
+import { MCP_V2_PROTOCOL_VERSION, SERVED_PROTOCOL_VERSIONS, forwardedMcpParams } from "./mcp-v2.js";
 import { APP_VERSION } from "../version.js";
 
 export async function runStdioProxy(serverName: string): Promise<void> {
@@ -51,7 +51,8 @@ export async function runStdioProxy(serverName: string): Promise<void> {
             prompts: {},
             extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] }, "io.modelcontextprotocol/skills": {} }
           },
-          supportedProtocolVersions: [MCP_V2_PROTOCOL_VERSION]
+          // Claude Desktop and other stdio clients may still open with a 2025-era initialize.
+          supportedProtocolVersions: SERVED_PROTOCOL_VERSIONS
         }
       );
 
@@ -72,7 +73,7 @@ export async function runStdioProxy(serverName: string): Promise<void> {
       return server;
     },
     {
-      legacy: "reject",
+      legacy: "serve",
       onerror: (error) => {
         process.stderr.write(`[mcpx proxy] ${error.message}\n`);
       }

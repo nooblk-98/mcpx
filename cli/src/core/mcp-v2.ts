@@ -1,4 +1,9 @@
+import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
+
 export const MCP_V2_PROTOCOL_VERSION = "2026-07-28";
+
+/** Revisions mcpx serves to clients (gateway and stdio proxy): MCP v2 first, then the 2025-era revisions for older clients. */
+export const SERVED_PROTOCOL_VERSIONS = [MCP_V2_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS.filter(version => version !== MCP_V2_PROTOCOL_VERSION)];
 export const MCPX_MCP_CLIENT_INFO = { name: "mcpx", version: "2.0.0" } as const;
 
 export function mcpV2Meta(clientInfo: { name: string; version: string } = MCPX_MCP_CLIENT_INFO): Record<string, unknown> {

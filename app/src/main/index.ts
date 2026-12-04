@@ -31,6 +31,7 @@ import {
 } from "./platform/lifecycle";
 import { probeLinuxTrayHost } from "./platform/linux-tray";
 import { toDesktopPlatform } from "./platform/types";
+import { resolveCliDaemonPath } from "./cli-path";
 import {
   captureDesktopError,
   flushDesktopErrorReporting,
@@ -183,6 +184,17 @@ async function startMainProcessImpl(): Promise<void> {
 
   if (toDesktopPlatform() === "win32") {
     app.setAppUserModelId(windowsAppUserModelId());
+  }
+
+  // Core's localCliCommand() writes stdio launch entries (Claude Desktop's
+  // proxy bridge) when clients sync in this process. The bundled main has no
+  // cli.js beside it, so point core at the packaged CLI, as the daemon is.
+  if (!process.env.MCPX_CLI_ENTRY) {
+    try {
+      process.env.MCPX_CLI_ENTRY = resolveCliDaemonPath(process.resourcesPath, app.getAppPath());
+    } catch (error) {
+      console.warn("[main] bundled mcpx CLI not found; stdio client sync is unavailable:", error);
+    }
   }
 
   const loginShellPath = await resolveLoginShellPath();

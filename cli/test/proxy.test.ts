@@ -366,6 +366,30 @@ describe("stdio proxy (mcpx proxy <name>)", () => {
     expect(response.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["echo"]);
   }, 15_000);
 
+  it("serves a 2025-era stdio client (Claude Desktop) through initialize and tools/list", async () => {
+    const { env, serverName } = await setupProxyFixture("mcpx-proxy-legacy-", cleanups);
+    const proxy = spawnProxy(serverName, env);
+    cleanups.push(() => killProxy(proxy.proc));
+
+    proxy.writeMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-ai", version: "0.1.0" } }
+    });
+    const init = await proxy.readMessage();
+    expect(init.id).toBe(1);
+    expect(init.error).toBeUndefined();
+    expect(init.result.protocolVersion).toBe("2025-06-18");
+
+    proxy.writeMessage({ jsonrpc: "2.0", method: "notifications/initialized" });
+    proxy.writeMessage({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    const response = await proxy.readMessage();
+    expect(response.id).toBe(2);
+    expect(response.error).toBeUndefined();
+    expect(response.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["echo"]);
+  }, 15_000);
+
   it("exits cleanly when the client closes stdin", async () => {
     const { env, serverName } = await setupProxyFixture("mcpx-proxy-close-", cleanups);
     const proxy = spawnProxy(serverName, env);

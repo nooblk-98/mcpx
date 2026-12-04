@@ -13,11 +13,16 @@ import { sha256 } from "../src/util/fs.js";
 function setupTempEnv(prefix: string) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const oldHome = process.env.HOME;
+  // Client config paths come from APPDATA/LOCALAPPDATA/XDG_CONFIG_HOME, not HOME: isolate them too.
+  const oldHostEnv = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
   const oldConfigHome = process.env.MCPX_CONFIG_HOME;
   const oldDataHome = process.env.MCPX_DATA_HOME;
   const oldStateHome = process.env.MCPX_STATE_HOME;
   
   process.env.HOME = root;
+  process.env.APPDATA = path.join(root, "AppData", "Roaming");
+  process.env.LOCALAPPDATA = path.join(root, "AppData", "Local");
+  delete process.env.XDG_CONFIG_HOME;
   process.env.MCPX_CONFIG_HOME = path.join(root, ".config");
   process.env.MCPX_DATA_HOME = path.join(root, ".local", "share");
   process.env.MCPX_STATE_HOME = path.join(root, ".local", "state");
@@ -26,6 +31,10 @@ function setupTempEnv(prefix: string) {
     root,
     restore: () => {
       process.env.HOME = oldHome;
+      for (const [key, value] of Object.entries(oldHostEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
       process.env.MCPX_CONFIG_HOME = oldConfigHome;
       process.env.MCPX_DATA_HOME = oldDataHome;
       process.env.MCPX_STATE_HOME = oldStateHome;
