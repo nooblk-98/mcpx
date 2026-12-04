@@ -1439,7 +1439,7 @@ describe("gateway passthrough", () => {
     expect(failedUpstreams[0]?.message.length).toBeGreaterThan(0);
   });
 
-  it("rejects legacy and batched MCP HTTP traffic", async () => {
+  it("serves 2025-era clients through the stateless legacy fallback", async () => {
     const env = setupTempEnv("mcpx-gateway-sse-");
     cleanups.push(env.restore);
 
@@ -1486,18 +1486,30 @@ describe("gateway passthrough", () => {
       throw new Error("Failed to resolve gateway address.");
     }
 
-    const response = await fetch(`http://127.0.0.1:${gatewayAddress.port}/mcp`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        Authorization: "Bearer test-local-token"
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
-    });
+    const post = async (body: unknown, extraHeaders: Record<string, string> = {}) => {
+      const response = await fetch(`http://127.0.0.1:${gatewayAddress.port}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          Authorization: "Bearer test-local-token",
+          ...extraHeaders
+        },
+        body: JSON.stringify(body)
+      });
+      const text = await response.text();
+      const json = text.trimStart().startsWith("{") ? text : (text.split(/\r?\n/).find(line => line.startsWith("data: "))?.slice(6) ?? "{}");
+      return { status: response.status, payload: JSON.parse(json) as { result?: Record<string, unknown>; error?: { code?: number } } };
+    };
 
-    expect(response.status).toBe(400);
-    const payload = (await response.json()) as { error?: { code?: number } };
-    expect(payload.error?.code).toBe(-32022);
+    // An OpenCode-style 2025-06-18 client: initialize, then list tools on that revision.
+    const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "legacy-client", version: "1" } } });
+    expect(init.status).toBe(200);
+    expect(init.payload.result?.protocolVersion).toBe("2025-06-18");
+
+    const tools = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, { "mcp-protocol-version": "2025-06-18" });
+    expect(tools.status).toBe(200);
+    expect(JSON.stringify(tools.payload.result?.tools)).toContain("echo");
   });
 
   it("picks up a re-authenticated OAuth token on the very next call, without needing an intervening 401", async () => {

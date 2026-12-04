@@ -355,12 +355,12 @@ describe("SYNC-01: Adapter disable/enable fixes", () => {
   }
 });
 
-describe("GW-04: strict MCP v2 transport", () => {
-  it("rejects legacy protocol traffic through the v2 SDK handler", async () => {
+describe("GW-04: MCP v2 transport with stateless legacy fallback", () => {
+  it("serves legacy protocol traffic statelessly through the v2 SDK handler", async () => {
     const serverPath = path.join(process.cwd(), "src/gateway/server.ts");
     const source = fs.readFileSync(serverPath, "utf8");
 
-    expect(source).toContain('legacy: "reject"');
+    expect(source).toContain('legacy: "stateless"');
     expect(source).toContain('responseMode: "auto"');
   });
 });

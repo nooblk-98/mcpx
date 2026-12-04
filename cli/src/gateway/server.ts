@@ -12,10 +12,10 @@ import {
   getDefaultEnvironment,
   type StdioServerParameters
 } from "@modelcontextprotocol/client/stdio";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler, ProtocolError, Server } from "@modelcontextprotocol/server";
+import { createMcpHandler, ProtocolError, Server, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
 import { toWebRequest } from "@modelcontextprotocol/node";
 import { MCP_V2_PROTOCOL_VERSION, forwardedMcpParams } from "../core/mcp-v2.js";
+import { UPSTREAM_CLIENT_OPTIONS, connectHttpUpstream, paramsForUpstream, type HttpUpstreamTransport } from "../core/upstream-connect.js";
 import { runtimeConfig as loadMergedConfig } from "../core/runtime-snapshot.js";
 import { buildEnrichedPath } from "../core/spawn-env.js";
 import { getOAuthAccessToken, isOAuthReference, oauthReferenceServerName, oauthSecretNames } from "../core/oauth.js";
@@ -34,6 +34,9 @@ import type {
 } from "../types.js";
 import { isServerEnabled } from "../types.js";
 import { captureException } from "../core/analytics.js";
+
+/** Protocol revisions the gateway serves to clients: MCP v2 first, then the 2025-era revisions for older clients. */
+const GATEWAY_PROTOCOL_VERSIONS = [MCP_V2_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS.filter(version => version !== MCP_V2_PROTOCOL_VERSION)];
 
 const requestScope = new AsyncLocalStorage<{ signal?: AbortSignal; identity?: string; meta?: Record<string, unknown> }>();
 function diagnosticKey(name: string) { const identity = requestScope.getStore()?.identity; return identity ? `${name}:${identity}` : name; }
@@ -64,7 +67,7 @@ interface UpstreamConnection {
   limiter: WorkLimiter;
   fingerprint: string;
   client: Client;
-  transport: StdioClientTransport | StreamableHTTPClientTransport;
+  transport: StdioClientTransport | HttpUpstreamTransport;
 }
 
 interface UpstreamConnectionEntry {
@@ -668,10 +671,22 @@ async function getUpstreamConnection(
   }
 
   const promise = (async (): Promise<UpstreamConnection> => {
-    let transport: StdioClientTransport | StreamableHTTPClientTransport;
+    const createClient = () => new Client({ name: "mcpx", version: SERVER_VERSION }, UPSTREAM_CLIENT_OPTIONS);
+    const connect = async (client: Client, transport: StdioClientTransport | HttpUpstreamTransport) => {
+      try {
+        await withTimeout(
+          client.connect(transport),
+          DEFAULT_CONNECT_TIMEOUT_MS,
+          `Upstream ${upstream.name} failed to connect within ${DEFAULT_CONNECT_TIMEOUT_MS}ms.`
+        );
+      } catch (error) { await transport.close(); throw error; }
+    };
 
     if (upstream.spec.transport === "stdio") {
-      transport = new StdioClientTransport(buildStdioServerParameters(upstream.spec as StdioServerSpec, secrets));
+      const transport = new StdioClientTransport(buildStdioServerParameters(upstream.spec as StdioServerSpec, secrets));
+      const client = createClient();
+      await connect(client, transport);
+      return { fingerprint, client, transport, limiter: new WorkLimiter() };
     } else {
       const headers = await buildHttpHeaders(
         upstream as UpstreamServerRuntime & { spec: HttpServerSpec },
@@ -689,23 +704,14 @@ async function getUpstreamConnection(
         }
         return response;
       };
-      transport = new StreamableHTTPClientTransport(
+      const { client, transport } = await connectHttpUpstream(
         new URL((upstream.spec as HttpServerSpec).url),
-        { requestInit: { headers }, fetch: capturingFetch }
+        { requestInit: { headers }, fetch: capturingFetch },
+        createClient,
+        connect
       );
+      return { fingerprint, client, transport, limiter: new WorkLimiter() };
     }
-
-    const client = new Client(
-      { name: "mcpx", version: SERVER_VERSION },
-      { versionNegotiation: { mode: { pin: MCP_V2_PROTOCOL_VERSION } } }
-    );
-    try { await withTimeout(
-      client.connect(transport),
-      DEFAULT_CONNECT_TIMEOUT_MS,
-      `Upstream ${upstream.name} failed to connect within ${DEFAULT_CONNECT_TIMEOUT_MS}ms.`
-    );
-    } catch (error) { await transport.close(); throw error; }
-    return { fingerprint, client, transport, limiter: new WorkLimiter() };
   })();
 
   runtime.upstreamConnections.set(cacheKey, { fingerprint, promise });
@@ -740,7 +746,7 @@ async function callUpstreamOnce(
     const timeoutMessage = `Upstream ${upstream.name} timed out after ${timeoutMs}ms for method ${method}.${method === "tools/call" ? " Outcome unknown; the operation was not replayed." : ""}`;
     const signal = requestScope.getStore()?.signal;
     const callOptions = { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs), timeout: timeoutMs, cacheMode: "bypass" as const, allowInputRequired: true };
-    params = { ...(params as Record<string, unknown> ?? {}), _meta: { ...requestScope.getStore()?.meta, ...(params as { _meta?: Record<string, unknown> })?._meta } };
+    params = paramsForUpstream(connection.client, { ...(params as Record<string, unknown> ?? {}), _meta: { ...requestScope.getStore()?.meta, ...(params as { _meta?: Record<string, unknown> })?._meta } });
 
 
     return await connection.limiter.run(callOptions.signal, async () => {
@@ -1241,7 +1247,8 @@ function createGatewayMcpHandler(
             prompts: {},
             extensions: { "io.modelcontextprotocol/skills": {}, "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }
           },
-          supportedProtocolVersions: [MCP_V2_PROTOCOL_VERSION]
+          // v2 first; older clients (e.g. OpenCode) are served statelessly on their own revision.
+          supportedProtocolVersions: GATEWAY_PROTOCOL_VERSIONS
         }
       );
 
@@ -1314,7 +1321,7 @@ function createGatewayMcpHandler(
       return server;
     },
     {
-      legacy: "reject",
+      legacy: "stateless",
       responseMode: "auto",
       onerror: (error) => {
         if (process.env.MCPX_GATEWAY_DEBUG === "1") {
