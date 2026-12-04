@@ -112,7 +112,11 @@ export function createApi() {
     skills: {
       list: vi.fn(async () => []), save: vi.fn(async () => ({ id: "x", success: true })), delete: vi.fn(async () => ({ id: "x", success: true })),
       install: vi.fn(async () => ({ id: "installed", content: "" })), customize: vi.fn(async () => ({ id: "copy", content: "" })),
-      pin: vi.fn(async () => ({})), unpin: vi.fn(async () => ({})), update: vi.fn(async () => ({ id: "x", content: "" })), rollback: vi.fn(async () => ({ id: "x", content: "" }))
+      pin: vi.fn(async () => ({})), unpin: vi.fn(async () => ({})), update: vi.fn(async () => ({ id: "x", content: "" })), rollback: vi.fn(async () => ({ id: "x", content: "" })),
+      browse: vi.fn(async (_board: string, _query?: string) => [] as Array<{ id: string; source: string; skillId: string; name: string; installs: number; kind: "github" | "site" }>),
+      autoUpdateStatus: vi.fn(async () => ({ enabled: true } as { enabled: boolean; lastRunAt?: string })),
+      setAutoUpdate: vi.fn(async (enabled: boolean) => ({ enabled })),
+      checkUpdates: vi.fn(async () => ({ results: [] as Array<{ id: string; status: "updated" | "current" | "skipped" | "error"; reason?: string }> }))
     },
     share: {
       export: vi.fn(async () => ({ environment: { servers: {}, skills: [], plugins: [], inputs: [] }, lock: {} })),

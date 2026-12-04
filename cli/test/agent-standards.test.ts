@@ -20,7 +20,9 @@ it("rejects malformed metadata and mismatching directory names", () => {
     expect(() => parseAgentSkill(`---\nname: ${name}\ndescription: Valid\n---\n`)).toThrow();
   }
   for (const description of ["", " ", "a".repeat(1025)]) expect(() => parseAgentSkill(`---\nname: review\ndescription: ${JSON.stringify(description)}\n---\n`)).toThrow();
-  expect(() => parseAgentSkill("---\nname: review\ndescription: Valid\nmetadata:\n  version: 1\n---\n")).toThrow();
+  // Published skills use non-string metadata values (numbers, lists), so they're accepted as-is.
+  expect(parseAgentSkill("---\nname: review\ndescription: Valid\nmetadata:\n  version: 1\n---\n").metadata).toEqual({ version: 1 });
+  expect(() => parseAgentSkill("---\nname: review\ndescription: Valid\nmetadata: plain\n---\n")).toThrow();
   expect(() => parseAgentSkill("---\nname: review\ndescription: Valid\n---\n", "other")).toThrow("must match");
 });
 

@@ -91,7 +91,8 @@ export type { SyncOptions, SyncSummary } from "./sync.js";
 export { addServer, removeServer, updateServer, setServerEnabled, setProjectServerEnabled, registerProject, unregisterProject, ensureGatewayToken, rotateGatewayToken } from "./registry.js";
 
 // Skills
-export { listSkills, getSkill, saveSkill, deleteSkill, customizeSkill, installSkillFromSource, validateSkillPackage, pinSkill, unpinSkill, updateSkill, rollbackSkill } from "./skills.js";
+export { fetchSkillsShLeaderboard, searchSkillsSh, parseSkillsShLeaderboard, parseSkillSiteSource, downloadSiteSkill, type SkillsShBoard, type SkillsShListing } from "./skill-sites.js";
+export { listSkills, getSkill, saveSkill, deleteSkill, customizeSkill, installSkillFromSource, validateSkillPackage, pinSkill, unpinSkill, updateSkill, rollbackSkill, updateSkillIfChanged, updateChangedSkills, type SkillUpdateCheck } from "./skills.js";
 export { exportEnvironment, importEnvironment } from "./share.js";
 export type { ShareEnvironment, ShareLock } from "./share.js";
 
@@ -144,6 +145,7 @@ export {
   updateMarketplaceInstalledPlugin,
 } from "./marketplace.js";
 export { startMarketplaceAutoUpdater, runMarketplaceAutoUpdate } from "./marketplace-updater.js";
+export { startSkillAutoUpdater, runSkillAutoUpdate, getSkillAutoUpdateStatus, setSkillAutoUpdate, type SkillAutoUpdateStatus } from "./skill-updater.js";
 
 // Plugin management functions
 export { inspectPlugin, installPlugin, preparePlugin, updatePlugin, pinPlugin, unpinPlugin, rollbackPlugin, uninstallPlugin, enablePlugin, disablePlugin, setPluginProjectOverride, resetPluginProjectOverride, approvePluginComponent, getPluginStatus, listPlugins, pluginConfigSet, pluginSync, resolvePluginId } from "./plugin-manager.js";

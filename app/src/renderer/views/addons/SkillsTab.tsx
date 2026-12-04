@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUpCircle, Copy, Download, History, NotebookPen, Pin, PinOff, Plus, Trash2 } from "lucide-react";
-import type { Skill } from "@mcpx/core";
-import { Badge, Button, ConfirmDialog, Dialog, EmptyState, InlineAlert, Input, List, ListRow, Menu, SkeletonList, Textarea, useToast } from "../../components/ui";
+import { ArrowUpCircle, Copy, RefreshCw, Download, History, NotebookPen, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import type { Skill, SkillAutoUpdateStatus } from "@mcpx/core";
+import { Badge, Button, ConfirmDialog, Dialog, EmptyState, InlineAlert, Input, List, ListRow, Menu, SkeletonList, Switch, Textarea, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
-import { useMutation, type MutationResult } from "../../lib/query";
+import { invalidate, useMutation, useQuery, type MutationResult } from "../../lib/query";
+import { relativeTime } from "../../lib/format";
+
+const SKILL_AUTO_UPDATE_KEY = "skill-auto-update";
 import { refreshAddons, useSkills } from "../../hooks/useAddons";
 
 // Agent Skills naming: lowercase words joined by single hyphens, at most 64 characters.
@@ -36,11 +39,11 @@ interface SkillDraft {
 
 type SkillAction = "customize" | "update" | "rollback" | "pin" | "unpin";
 
-export function SkillsTab({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+export function SkillsTab({ onDirtyChange, initialSkillId }: { onDirtyChange: (dirty: boolean) => void; initialSkillId?: string | null }) {
   const skills = useSkills();
   const toast = useToast();
   const list = skills.data ?? [];
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSkillId ?? null);
   const [draft, setDraft] = useState<SkillDraft | null>(null);
   const [pendingSelect, setPendingSelect] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -164,6 +167,8 @@ export function SkillsTab({ onDirtyChange }: { onDirtyChange: (dirty: boolean) =
         <Button icon={Download} onClick={() => setInstalling(true)}>Install…</Button>
         <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>New skill</Button>
       </div>
+
+      <AutoUpdateBar />
 
       {!editorId ? (
         <EmptyState icon={NotebookPen} title="No skills yet" description="Write your own, or install skills from a GitHub repo." actions={<Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>New skill</Button>} />
@@ -398,5 +403,37 @@ function InstallSkillDialog({ open, onClose, onInstalled }: { open: boolean; onC
         {install.error && <InlineAlert tone="danger" title="Couldn't install">{install.error}</InlineAlert>}
       </form>
     </Dialog>
+  );
+}
+
+function AutoUpdateBar() {
+  const toast = useToast();
+  const status = useQuery<SkillAutoUpdateStatus>(SKILL_AUTO_UPDATE_KEY, () => api().skills.autoUpdateStatus());
+  const toggle = useMutation(async (enabled: boolean) => {
+    await api().skills.setAutoUpdate(enabled);
+    await invalidate(SKILL_AUTO_UPDATE_KEY);
+  });
+  const check = useMutation(async () => {
+    const { results } = await api().skills.checkUpdates();
+    await Promise.all([refreshAddons(), invalidate(SKILL_AUTO_UPDATE_KEY)]);
+    const updated = results.filter((result) => result.status === "updated");
+    const failed = results.filter((result) => result.status === "error");
+    const summary = updated.length ? `Updated ${updated.map((result) => result.id).join(", ")}` : "All skills are up to date";
+    if (failed.length) toast.error(summary, `Couldn't check ${failed.map((result) => `${result.id} (${result.reason ?? "error"})`).join(", ")}`);
+    else toast.success(summary);
+  });
+  const enabled = status.data?.enabled ?? true;
+  const last = relativeTime(status.data?.lastRunAt);
+
+  return (
+    <div className="toolbar toolbar--end skills__autoupdate">
+      <Switch size="sm" label="Auto-update installed skills" checked={enabled} busy={toggle.pending} disabled={!status.data} onCheckedChange={(next) => void toggle.run(next)} />
+      <p className="text-muted toolbar__text">
+        {enabled ? "Installed skills update automatically when their source changes (pinned skills stay put)." : "Auto-update is off. Installed skills stay as they are until you update them."}
+        {last && ` Last checked ${last}.`}
+      </p>
+      <Button size="sm" icon={RefreshCw} loading={check.pending} onClick={() => void check.run()}>Check for updates</Button>
+      {(toggle.error || check.error) && <InlineAlert tone="danger" onDismiss={() => { toggle.reset(); check.reset(); }}>{toggle.error ?? check.error}</InlineAlert>}
+    </div>
   );
 }

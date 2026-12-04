@@ -116,7 +116,7 @@ describe("Skills forms", () => {
     expect(screen.getByRole("textbox", { name: `Contents of ${skill.id}` })).toHaveValue(skill.content);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(api.skills.list).toHaveBeenCalledTimes(3);
-    const { list, ...writes } = api.skills;
+    const { list, browse, autoUpdateStatus, ...writes } = api.skills;
     for (const write of Object.values(writes)) expect(write).not.toHaveBeenCalled();
   });
 

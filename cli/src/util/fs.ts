@@ -42,15 +42,18 @@ function clearReadOnly(target: string): void {
  * builds fail those with EPERM instead of clearing the attribute.
  */
 export function removeTree(target: string): void {
+  // Windows also reports EBUSY briefly after a git child exits or while
+  // antivirus scans new files; rmSync's retries cover that window.
+  const options = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 } as const;
   try {
-    fs.rmSync(target, { recursive: true, force: true });
+    fs.rmSync(target, options);
     return;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) throw error;
   }
   clearReadOnly(target);
-  fs.rmSync(target, { recursive: true, force: true });
+  fs.rmSync(target, options);
 }
 
 export function writeJsonAtomic(filePath: string, data: unknown): void {

@@ -141,7 +141,11 @@ const api = {
     pin: bind(IPC.PIN_SKILL),
     unpin: bind(IPC.UNPIN_SKILL),
     update: bind(IPC.UPDATE_SKILL),
-    rollback: bind(IPC.ROLLBACK_SKILL)
+    rollback: bind(IPC.ROLLBACK_SKILL),
+    browse: bind(IPC.SKILLS_BROWSE),
+    autoUpdateStatus: bind(IPC.SKILL_AUTO_UPDATE_STATUS),
+    setAutoUpdate: bind(IPC.SKILL_SET_AUTO_UPDATE),
+    checkUpdates: bind(IPC.SKILL_CHECK_UPDATES)
   },
 
   share: {

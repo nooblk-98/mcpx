@@ -116,7 +116,13 @@ export const IPC = {
   MCP_LIBRARY_BROWSE: "mcpx:mcp-library-browse",
   MCP_LIBRARY_ADD_SOURCE: "mcpx:mcp-library-add-source",
   MCP_LIBRARY_REMOVE_SOURCE: "mcpx:mcp-library-remove-source",
-  MCP_LIBRARY_SET_SOURCE_ENABLED: "mcpx:mcp-library-set-source-enabled"
+  MCP_LIBRARY_SET_SOURCE_ENABLED: "mcpx:mcp-library-set-source-enabled",
+
+  // Skill browser (skills.sh) and skill auto-update
+  SKILLS_BROWSE: "mcpx:skills-browse",
+  SKILL_AUTO_UPDATE_STATUS: "mcpx:skill-auto-update-status",
+  SKILL_SET_AUTO_UPDATE: "mcpx:skill-set-auto-update",
+  SKILL_CHECK_UPDATES: "mcpx:skill-check-updates"
 } as const;
 
 export type IpcChannelKey = keyof typeof IPC;

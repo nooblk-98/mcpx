@@ -18,6 +18,10 @@ import type {
   MarketplaceCatalog,
   MarketplacePluginDetail,
   OAuthSupport,
+  SkillAutoUpdateStatus,
+  SkillsShBoard,
+  SkillsShListing,
+  SkillUpdateCheck,
   PluginComponent,
   ShareEnvironment,
   ShareLock,
@@ -263,6 +267,11 @@ export interface IpcContract {
   [IPC.MCP_LIBRARY_ADD_SOURCE]: [[url: string], McpLibrarySource];
   [IPC.MCP_LIBRARY_REMOVE_SOURCE]: [[id: string], Ok<{ id: string }>];
   [IPC.MCP_LIBRARY_SET_SOURCE_ENABLED]: [[id: string, enabled: boolean], McpLibrarySource];
+
+  [IPC.SKILLS_BROWSE]: [[board: SkillsShBoard, query?: string], SkillsShListing[]];
+  [IPC.SKILL_AUTO_UPDATE_STATUS]: [[], SkillAutoUpdateStatus];
+  [IPC.SKILL_SET_AUTO_UPDATE]: [[enabled: boolean], SkillAutoUpdateStatus];
+  [IPC.SKILL_CHECK_UPDATES]: [[], { results: SkillUpdateCheck[] }];
 }
 
 export type InvokeChannel = keyof IpcContract;

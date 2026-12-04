@@ -79,6 +79,16 @@ export async function managementCommand(method: string, raw: unknown[]): Promise
     await mutateConfig(config => method === "project.add" ? registerProject(config, projectPath, name) : unregisterProject(config, projectPath));
     return { success: true, sync: await syncManaged() };
   }
+  if (method === "skills.checkUpdates") {
+    const { runSkillAutoUpdate } = await import("./skill-updater.js");
+    const { results } = await runSkillAutoUpdate({ force: true });
+    return { results, sync: results.some((result) => result.status === "updated") ? await syncManaged() : undefined };
+  }
+  if (method === "skills.autoUpdate") {
+    const { setSkillAutoUpdate } = await import("./skill-updater.js");
+    const [enabled] = z.tuple([z.boolean()]).parse(raw);
+    return setSkillAutoUpdate(enabled);
+  }
   if (method.startsWith("skill.")) {
     const skills = await import("./skills.js");
     const action = method.slice(6);

@@ -175,7 +175,12 @@ export const ipcSchemas = {
   [IPC.MCP_LIBRARY_BROWSE]: z.tuple([z.boolean().optional()]),
   [IPC.MCP_LIBRARY_ADD_SOURCE]: one(z.string().trim().min(1, "Enter a catalog URL")),
   [IPC.MCP_LIBRARY_REMOVE_SOURCE]: one(name),
-  [IPC.MCP_LIBRARY_SET_SOURCE_ENABLED]: z.tuple([name, z.boolean()])
+  [IPC.MCP_LIBRARY_SET_SOURCE_ENABLED]: z.tuple([name, z.boolean()]),
+
+  [IPC.SKILLS_BROWSE]: z.tuple([z.enum(["all-time", "trending", "hot"]), z.string().max(200).optional()]),
+  [IPC.SKILL_AUTO_UPDATE_STATUS]: none,
+  [IPC.SKILL_SET_AUTO_UPDATE]: z.tuple([z.boolean()]),
+  [IPC.SKILL_CHECK_UPDATES]: none
 } satisfies Record<InvokeChannel, z.ZodType>;
 
 // Compile-time guard: every schema's parsed output must satisfy the argument

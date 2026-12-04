@@ -155,6 +155,14 @@ export function getMarketplaceCacheRoot(): string {
   return path.join(getDataRoot(), "mcpx", "marketplaces", "cache");
 }
 
+export function getSkillUpdateStatePath(): string {
+  return path.join(getStateRoot(), "mcpx", "skills", "update-state.json");
+}
+
+export function getSkillUpdateLockPath(): string {
+  return path.join(getStateRoot(), "mcpx", "skills", ".update.lock");
+}
+
 export function getMarketplaceUpdateStatePath(): string {
   return path.join(getStateRoot(), "mcpx", "marketplaces", "update-state.json");
 }

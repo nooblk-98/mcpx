@@ -9,7 +9,9 @@ export const agentSkillFrontmatterSchema = z.object({
   description: z.string().min(1).max(1024).refine(value => value.trim().length > 0),
   license: z.string().optional(),
   compatibility: z.string().min(1).max(500).optional(),
-  metadata: z.record(z.string(), z.string()).optional(),
+  // The spec describes a string map, but published skills (e.g. Feishu's)
+  // nest values; the metadata is informational, so accept any value.
+  metadata: z.record(z.string(), z.unknown()).optional(),
   "allowed-tools": z.string().optional(),
 }).passthrough();
 

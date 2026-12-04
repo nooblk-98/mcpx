@@ -18,6 +18,7 @@ import { startBackgroundUpdateCheck } from "./update-manager.js";
 import { withManagedIndexLock } from "./managed-index-lock.js";
 import { getManagedIndexPath } from "./paths.js";
 import { startMarketplaceAutoUpdater } from "./marketplace-updater.js";
+import { startSkillAutoUpdater } from "./skill-updater.js";
 import { captureTelemetryEvent, durationBucket } from "./telemetry.js";
 import { capture } from "./analytics.js";
 import { activeControlWriters, attachManagementApi } from "./control.js";
@@ -757,6 +758,7 @@ export async function runDaemonForeground(config: McpxConfig, port: number, secr
   const rotateTimer = setInterval(() => rotateLogIfNeeded(logToRotate), LOG_ROTATE_INTERVAL_MS);
   rotateTimer.unref();
   const stopMarketplaceUpdater = startMarketplaceAutoUpdater();
+  const stopSkillUpdater = startSkillAutoUpdater();
 
   return new Promise((resolve, reject) => {
     let shuttingDown = false;
@@ -767,6 +769,7 @@ export async function runDaemonForeground(config: McpxConfig, port: number, secr
       setTimeout(() => process.exit(0), 8000).unref();
       clearInterval(rotateTimer);
       stopMarketplaceUpdater();
+      stopSkillUpdater();
       // Drains in-flight coordinated writes before the gateway goes away.
       await management.close();
       await withTimeout(server.shutdown(), 5000);

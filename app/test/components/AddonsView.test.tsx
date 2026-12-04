@@ -427,3 +427,51 @@ describe("Add-ons: import / export", () => {
     expect(api.share.export).not.toHaveBeenCalled();
   });
 });
+
+describe("Add-ons: skill browser and auto-update", () => {
+  const pdf = { id: "anthropics/skills/pdf", source: "anthropics/skills", skillId: "pdf", name: "pdf", installs: 12_345, kind: "github" as const };
+  const feishu = { id: "open.feishu.cn/lark-doc", source: "open.feishu.cn", skillId: "lark-doc", name: "lark-doc", installs: 900, kind: "site" as const };
+
+  beforeEach(() => {
+    api = installApi((mock) => {
+      mock.skills.browse.mockResolvedValue([pdf, feishu]);
+      mock.skills.list.mockResolvedValue([{ id: "lark-doc", content: "x", source: "installed", readOnly: true }]);
+    });
+  });
+
+  it("lists skills.sh skills and installs one only when asked", async () => {
+    renderWithProviders(<AddonsView />);
+    fireEvent.click(screen.getByRole("tab", { name: /Skill browser/ }));
+    const list = await screen.findByRole("list", { name: "Skills on skills.sh" });
+    expect(api.skills.browse).toHaveBeenCalledWith("all-time", undefined);
+    expect(api.skills.install).not.toHaveBeenCalled();
+    expect(within(list).getByText("12K installs")).toBeInTheDocument();
+    const installedRow = within(list).getByText("lark-doc").closest("li") as HTMLElement;
+    expect(within(installedRow).getByRole("button", { name: "Installed" })).toBeInTheDocument();
+    const row = within(list).getByText("pdf").closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(api.skills.install).toHaveBeenCalledWith("anthropics/skills", "pdf"));
+  });
+
+  it("searches skills.sh", async () => {
+    renderWithProviders(<AddonsView />);
+    fireEvent.click(screen.getByRole("tab", { name: /Skill browser/ }));
+    await screen.findByRole("list", { name: "Skills on skills.sh" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search skills" }), { target: { value: "react" } });
+    await waitFor(() => expect(api.skills.browse).toHaveBeenCalledWith("all-time", "react"));
+  });
+
+  it("turns auto-update off and checks for updates", async () => {
+    api.skills.checkUpdates.mockResolvedValue({ results: [{ id: "lark-doc", status: "updated" }] });
+    renderWithProviders(<AddonsView />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Skills/ }));
+    const toggle = await screen.findByRole("switch", { name: "Auto-update installed skills" });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(api.skills.setAutoUpdate).toHaveBeenCalledWith(false));
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    await waitFor(() => expect(api.skills.checkUpdates).toHaveBeenCalled());
+    expect(await screen.findByText("Updated lark-doc")).toBeInTheDocument();
+  });
+});

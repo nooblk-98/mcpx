@@ -7,16 +7,18 @@ import { useMcpLibrary } from "../../hooks/useMcpLibrary";
 import { LibraryTab } from "./LibraryTab";
 import { McpSourcesTab } from "./McpSourcesTab";
 import { SkillsTab } from "./SkillsTab";
+import { SkillBrowserTab } from "./SkillBrowserTab";
 import { ShareDialog } from "./ShareDialog";
 import "./Addons.css";
 
-type AddonTab = "library" | "skills" | "sources";
+type AddonTab = "library" | "skills" | "browse" | "sources";
 
 export function AddonsView({ focusInstalled = false }: { focusInstalled?: boolean }) {
   const [tab, setTab] = useState<AddonTab>("library");
   const [pendingTab, setPendingTab] = useState<AddonTab | null>(null);
   const [skillsDirty, setSkillsDirty] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [openSkillId, setOpenSkillId] = useState<string | null>(null);
   const library = useMcpLibrary();
   const skills = useSkills();
 
@@ -33,7 +35,7 @@ export function AddonsView({ focusInstalled = false }: { focusInstalled?: boolea
     <>
       <PageHeader
         title="Add-ons"
-        description="Browse MCP servers to install, and manage skills for every AI app mcpx manages."
+        description="Browse MCP servers and skills to install, and manage them for every AI app mcpx manages."
         actions={<Button icon={ArrowLeftRight} onClick={() => setSharing(true)}>Import / export environment</Button>}
       />
       <PageBody>
@@ -45,11 +47,13 @@ export function AddonsView({ focusInstalled = false }: { focusInstalled?: boolea
           items={[
             { id: "library", label: "Library", count: library.data?.entries.length },
             { id: "skills", label: "Skills", count: skills.data?.length },
+            { id: "browse", label: "Skill browser" },
             { id: "sources", label: "Sources", count: library.data?.sources.length }
           ]}
         >
           {tab === "library" && <LibraryTab onManageSources={() => setTab("sources")} />}
-          {tab === "skills" && <SkillsTab onDirtyChange={setSkillsDirty} />}
+          {tab === "skills" && <SkillsTab onDirtyChange={setSkillsDirty} initialSkillId={openSkillId} />}
+          {tab === "browse" && <SkillBrowserTab onOpenSkill={(id) => { setOpenSkillId(id); setTab("skills"); }} />}
           {tab === "sources" && <McpSourcesTab />}
         </Tabs>
       </PageBody>

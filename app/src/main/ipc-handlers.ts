@@ -1,5 +1,6 @@
 import { app, ipcMain, dialog, shell, BrowserWindow } from "electron";
 import { addMcpLibrarySource, browseMcpLibrary, removeMcpLibrarySource, setMcpLibrarySourceEnabled } from "./mcp-library";
+import { browseSkills } from "./skill-browser";
 import {
   loadConfig,
   mutateConfig,
@@ -30,6 +31,9 @@ import {
   pinSkill,
   unpinSkill,
   updateSkill,
+  getSkillAutoUpdateStatus,
+  setSkillAutoUpdate,
+  runSkillAutoUpdate,
   rollbackSkill,
   exportEnvironment,
   importEnvironment,
@@ -248,6 +252,8 @@ const CONTROL_ROUTES: Partial<Record<InvokeChannel, ControlRoute>> = {
   [IPC.UNPIN_SKILL]: { method: "skill.unpin" },
   [IPC.UPDATE_SKILL]: { method: "skill.update" },
   [IPC.ROLLBACK_SKILL]: { method: "skill.rollback" },
+  [IPC.SKILL_SET_AUTO_UPDATE]: { method: "skills.autoUpdate" },
+  [IPC.SKILL_CHECK_UPDATES]: { method: "skills.checkUpdates" },
   [IPC.PLUGIN_INSTALL]: { method: "plugin.install" },
   [IPC.PLUGIN_UPDATE]: { method: "plugin.update" },
   [IPC.PLUGIN_PIN]: { method: "plugin.pin" },
@@ -881,6 +887,16 @@ export function registerIpcHandlers(options: { controlService?: boolean } = {}):
   handle(IPC.MARKETPLACE_BROWSE, (query) => browseMarketplaceCatalog(query));
   handle(IPC.MARKETPLACE_INSPECT_PLUGIN, (id) => inspectMarketplacePlugin(id));
   handle(IPC.MARKETPLACE_INSTALL_PLUGIN, (id) => installMarketplacePlugin(id), "plugin_install");
+
+  // Skill browser and auto-update ---------------------------------------------
+  handle(IPC.SKILLS_BROWSE, (board, query) => browseSkills(board, query));
+  handle(IPC.SKILL_AUTO_UPDATE_STATUS, () => getSkillAutoUpdateStatus());
+  handle(IPC.SKILL_SET_AUTO_UPDATE, (enabled) => setSkillAutoUpdate(enabled));
+  handle(IPC.SKILL_CHECK_UPDATES, async () => {
+    const { results } = await runSkillAutoUpdate({ force: true });
+    if (results.some((result) => result.status === "updated")) await syncAndPersist();
+    return { results };
+  });
 
   // MCP server library ---------------------------------------------------------
   handle(IPC.MCP_LIBRARY_BROWSE, (refresh) => browseMcpLibrary(refresh ?? false));

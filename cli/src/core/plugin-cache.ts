@@ -153,7 +153,8 @@ export class PluginCache {
         this.updateRef(srcDir, actualSha);
         return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
       } catch (e) {
-        if (fs.existsSync(tmpDir)) removeTree(tmpDir);
+        // Best-effort cleanup: a failed delete must not hide the real error.
+        try { if (fs.existsSync(tmpDir)) removeTree(tmpDir); } catch { /* leave it for the OS */ }
         throw e;
       }
     }
