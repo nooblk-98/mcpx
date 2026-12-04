@@ -69,6 +69,7 @@
     {"id": "stytch", "name": "Stytch", "description": "Manage Stytch authentication projects and settings.", "category": "Security", "url": "https://mcp.stytch.dev/mcp", "icon": "stytch"},
     {"id": "supabase", "name": "Supabase", "description": "Supabase projects, databases and edge functions.", "category": "Cloud", "url": "https://mcp.supabase.com/mcp", "icon": "supabase"},
     {"id": "todoist", "name": "Todoist", "description": "Tasks, projects and labels in Todoist.", "category": "Productivity", "url": "https://ai.todoist.net/mcp", "icon": "todoist"},
+    {"id": "trilium", "name": "Trilium Notes", "description": "Search, read and edit notes in your local Trilium Notes desktop app. Runs on this computer (default port 37840); turn on MCP in Trilium's settings first.", "category": "Notes", "url": "http://127.0.0.1:37840/mcp", "icon": "trilium"},
     {"id": "vercel", "name": "Vercel", "description": "Vercel projects, deployments and logs.", "category": "Cloud", "url": "https://mcp.vercel.com", "icon": "vercel"},
     {"id": "webflow", "name": "Webflow", "description": "Webflow sites, pages and CMS collections.", "category": "Content", "url": "https://mcp.webflow.com/mcp", "icon": "webflow"},
     {"id": "wix", "name": "Wix", "description": "Manage Wix sites, stores and content.", "category": "Content", "url": "https://mcp.wix.com/mcp", "icon": "wix"},
