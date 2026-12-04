@@ -467,13 +467,24 @@ interface InFlightOAuth {
 const inFlightOAuth = new Map<string, InFlightOAuth>();
 const oauthAuthorizationUrls = new Map<string, string>();
 
+const oauthLastProgress = new Map<string, Omit<OAuthProgressPayload, "serverName">>();
+
 function broadcastOAuthProgress(serverName: string, event: Omit<OAuthProgressPayload, "serverName">): void {
+  if (event.phase === "done" || event.phase === "cancelled" || event.phase === "error") oauthLastProgress.delete(serverName);
+  else oauthLastProgress.set(serverName, event);
   broadcast(IPC.OAUTH_PROGRESS, { serverName, ...event });
 }
 
 function startOAuth(serverName: string): Promise<{ serverName: string; authorized: true }> {
   const existing = inFlightOAuth.get(serverName);
-  if (existing) return existing.promise;
+  if (existing) {
+    // A second sign-in view joined a flow already in progress (for example
+    // the server page and the row's Sign in). Replay where it is, so that view
+    // shows "Waiting for your browser" with Reopen, not a stale "Connecting".
+    const last = oauthLastProgress.get(serverName);
+    if (last) setImmediate(() => broadcast(IPC.OAUTH_PROGRESS, { serverName, ...last }));
+    return existing.promise;
+  }
 
   const spec = requireServer(serverName);
   if (spec.transport !== "http") throw new Error("Browser sign-in is only available for URL-based servers.");
