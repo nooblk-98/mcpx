@@ -28,6 +28,7 @@ import type {
   TelemetryStatus,
   UpstreamServerSpec
 } from "@mcpx/core";
+import type { McpLibraryReport, McpLibrarySource } from "./mcp-library";
 import type { DashboardOpenRoute, DashboardServerSelection, IPC } from "./ipc-channels";
 import type { DesktopSettings, DesktopSettingsPatch } from "./desktop-settings";
 
@@ -257,6 +258,11 @@ export interface IpcContract {
   [IPC.MARKETPLACE_BROWSE]: [[query?: string], MarketplaceCatalog];
   [IPC.MARKETPLACE_INSPECT_PLUGIN]: [[id: string], MarketplacePluginDetail];
   [IPC.MARKETPLACE_INSTALL_PLUGIN]: [[id: string], ManagedPlugin];
+
+  [IPC.MCP_LIBRARY_BROWSE]: [[refresh?: boolean], McpLibraryReport];
+  [IPC.MCP_LIBRARY_ADD_SOURCE]: [[url: string], McpLibrarySource];
+  [IPC.MCP_LIBRARY_REMOVE_SOURCE]: [[id: string], Ok<{ id: string }>];
+  [IPC.MCP_LIBRARY_SET_SOURCE_ENABLED]: [[id: string, enabled: boolean], McpLibrarySource];
 }
 
 export type InvokeChannel = keyof IpcContract;

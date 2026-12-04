@@ -689,10 +689,14 @@ export async function runOAuthLogin(
     const backupTokens = secrets.getSecret(oauthName);
     const backupClient = secrets.getSecret(clientName);
 
-    // Clear verifier and discovery so the fresh flow starts clean (DCR, PKCE, etc.)
-    // but preserve tokens and client secrets — a failed re-auth should not destroy working credentials.
+    // Clear verifier and discovery so the fresh flow starts clean (DCR, PKCE, etc.).
     new McpxOAuthProvider(serverName, secrets).invalidateCredentials("verifier");
     new McpxOAuthProvider(serverName, secrets).invalidateCredentials("discovery");
+    // An explicit sign-in is always interactive. With tokens present the SDK
+    // would refresh them and report AUTHORIZED without a browser step, even
+    // when the server has revoked them. The backup above restores them if
+    // this flow fails, so working credentials are never lost.
+    if (backupTokens) secrets.removeSecret(oauthName);
 
     const state = crypto.randomUUID();
     let callbackServer: http.Server | undefined;

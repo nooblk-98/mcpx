@@ -170,7 +170,12 @@ export const ipcSchemas = {
   [IPC.MARKETPLACE_SET_AUTO_UPDATE]: z.tuple([name, z.boolean()]),
   [IPC.MARKETPLACE_BROWSE]: z.tuple([z.string().optional()]),
   [IPC.MARKETPLACE_INSPECT_PLUGIN]: one(name),
-  [IPC.MARKETPLACE_INSTALL_PLUGIN]: one(name)
+  [IPC.MARKETPLACE_INSTALL_PLUGIN]: one(name),
+
+  [IPC.MCP_LIBRARY_BROWSE]: z.tuple([z.boolean().optional()]),
+  [IPC.MCP_LIBRARY_ADD_SOURCE]: one(z.string().trim().min(1, "Enter a catalog URL")),
+  [IPC.MCP_LIBRARY_REMOVE_SOURCE]: one(name),
+  [IPC.MCP_LIBRARY_SET_SOURCE_ENABLED]: z.tuple([name, z.boolean()])
 } satisfies Record<InvokeChannel, z.ZodType>;
 
 // Compile-time guard: every schema's parsed output must satisfy the argument

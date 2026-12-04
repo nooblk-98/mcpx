@@ -1,4 +1,5 @@
 import { app, ipcMain, dialog, shell, BrowserWindow } from "electron";
+import { addMcpLibrarySource, browseMcpLibrary, removeMcpLibrarySource, setMcpLibrarySourceEnabled } from "./mcp-library";
 import {
   loadConfig,
   mutateConfig,
@@ -869,4 +870,10 @@ export function registerIpcHandlers(options: { controlService?: boolean } = {}):
   handle(IPC.MARKETPLACE_BROWSE, (query) => browseMarketplaceCatalog(query));
   handle(IPC.MARKETPLACE_INSPECT_PLUGIN, (id) => inspectMarketplacePlugin(id));
   handle(IPC.MARKETPLACE_INSTALL_PLUGIN, (id) => installMarketplacePlugin(id), "plugin_install");
+
+  // MCP server library ---------------------------------------------------------
+  handle(IPC.MCP_LIBRARY_BROWSE, (refresh) => browseMcpLibrary(refresh ?? false));
+  handle(IPC.MCP_LIBRARY_ADD_SOURCE, (url) => addMcpLibrarySource(url));
+  handle(IPC.MCP_LIBRARY_REMOVE_SOURCE, (id) => { removeMcpLibrarySource(id); return ok({ id }); });
+  handle(IPC.MCP_LIBRARY_SET_SOURCE_ENABLED, (id, enabled) => setMcpLibrarySourceEnabled(id, enabled));
 }

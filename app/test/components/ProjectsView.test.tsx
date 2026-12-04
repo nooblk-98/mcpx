@@ -321,7 +321,7 @@ describe("ProjectsView", () => {
     expect(api.plugins.resetProjectOverride).not.toHaveBeenCalled();
   });
 
-  it("opens Installed from a visible globally disabled add-on without writing settings or config", async () => {
+  it("opens the Add-ons library from a visible globally disabled add-on without writing settings or config", async () => {
     const restore = Promise.withResolvers<Awaited<ReturnType<TestApi["settings"]["get"]>>>();
     api.settings.get.mockReturnValueOnce(restore.promise);
     const components = {};
@@ -353,12 +353,11 @@ describe("ProjectsView", () => {
     fireEvent.keyDown(open, { key: "Enter" });
     fireEvent.click(open, { detail: 0 });
 
-    const installed = await screen.findByRole("tab", { name: /^Installed/, selected: true });
+    const installed = await screen.findByRole("tab", { name: /^Library/, selected: true });
     expect(installed).toHaveFocus();
     const settings = { activeTab: "servers", autoUpdateEnabled: true, startOnLoginEnabled: true, errorNotificationsEnabled: true };
     await act(async () => { restore.resolve(settings); });
     expect(installed).toHaveFocus();
-    expect(screen.getByRole("tabpanel", { name: /^Installed/ })).toHaveTextContent("Disabled fixture");
     for (const [name, mock] of Object.entries(api.plugins)) {
       if (name !== "list") expect(mock).not.toHaveBeenCalled();
     }

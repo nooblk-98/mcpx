@@ -101,7 +101,14 @@ export function ServersView() {
       <PageHeader
         title="Servers"
         description="Add an MCP server once and every AI app on this computer can use it."
-        actions={servers.length > 0 ? <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add server</Button> : undefined}
+        actions={servers.length > 0 ? (
+          <>
+            {gatewayRunning && (
+              <Button icon={RotateCw} loading={tokens.fetching || status.fetching} onClick={() => void refreshStatus()}>Check now</Button>
+            )}
+            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add server</Button>
+          </>
+        ) : undefined}
       />
       <PageBody>
         {loadError}

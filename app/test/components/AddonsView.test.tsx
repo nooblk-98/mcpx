@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { MarketplaceCatalog, MarketplaceListing, MarketplacePluginDetail } from "@mcpx/core";
 import { SKILLS_KEY } from "../../src/renderer/hooks/useAddons";
 import { invalidate } from "../../src/renderer/lib/query";
 import { AddonsView } from "../../src/renderer/views/addons/AddonsView";
@@ -8,225 +7,51 @@ import { installApi, renderWithProviders, type TestApi } from "./helpers";
 
 let api: TestApi;
 
-const discovered = { skills: [], commands: [], agents: [], hooks: [], mcpServers: [] };
-const plugin = (overrides: Record<string, unknown> = {}) => ({
-  id: "superpowers", name: "superpowers", source: "obra/superpowers", version: "4.2.0", enabled: true, status: "healthy",
-  components: { mcpServers: false, skills: true, hooks: true, agents: false, commands: false }, approvals: {}, discovered,
-  projectedClients: ["claude"], installedAt: new Date().toISOString(), previous: { version: "4.1.0" }, ...overrides
-});
+const clickup = { id: "clickup", name: "ClickUp", description: "Tasks", category: "Project management", url: "https://mcp.clickup.com/mcp", sources: ["mcpx"] };
+const cloudflare = { id: "cloudflare", name: "Cloudflare", description: "Cloudflare API", category: "Cloud", url: "https://mcp.cloudflare.com/mcp", sources: ["mcpx"] };
+const builtIn = { id: "mcpx", url: "https://example.test/catalog.json", name: "mcpx catalog", builtIn: true, enabled: true, serverCount: 2, origin: "live" };
 
-describe("Add-ons: installed plugins", () => {
+describe("Add-ons: MCP library", () => {
   beforeEach(() => {
-    api = installApi((mock) => mock.plugins.list.mockResolvedValue([plugin()]));
+    api = installApi((mock) => mock.mcpLibrary.browse.mockResolvedValue({ entries: [clickup, cloudflare], sources: [builtIn] }));
   });
 
-  it("flags components needing approval and approves them from the detail sheet", async () => {
+  it("opens on the library and drops the plugin tabs", async () => {
     renderWithProviders(<AddonsView />);
-    expect(await screen.findByText("Needs approval")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "superpowers details" }));
-    const sheet = await screen.findByRole("dialog", { name: "superpowers" });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(api.plugins.approve).toHaveBeenCalledWith("superpowers", "hooks"));
-    expect(await screen.findByText("Approved hooks for superpowers")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Library/, selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Installed/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Discover/ })).not.toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "MCP library" });
+    expect(within(list).getByText("ClickUp")).toBeInTheDocument();
+    expect(within(list).getByText("Cloudflare")).toBeInTheDocument();
   });
 
-  it("keeps advanced actions in the item menu with success feedback", async () => {
-    api.plugins.rollback.mockResolvedValue({ version: "4.1.0" });
+  it("filters by search", async () => {
     renderWithProviders(<AddonsView />);
-    fireEvent.click(await screen.findByRole("button", { name: "More actions for superpowers" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Roll back to v4.1.0" }));
-    await waitFor(() => expect(api.plugins.rollback).toHaveBeenCalledWith("superpowers"));
-    expect(await screen.findByText("Rolled superpowers back to v4.1.0")).toBeInTheDocument();
+    await screen.findByRole("list", { name: "MCP library" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search the library" }), { target: { value: "cloud" } });
+    expect(screen.queryByText("ClickUp")).not.toBeInTheDocument();
+    expect(screen.getByText("Cloudflare")).toBeInTheDocument();
   });
 
-  it("uninstalls after confirmation, keeping data", async () => {
+  it("installs a library server as a remote server", async () => {
     renderWithProviders(<AddonsView />);
-    fireEvent.click(await screen.findByRole("button", { name: "More actions for superpowers" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Uninstall" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Uninstall" }));
-    await waitFor(() => expect(api.plugins.uninstall).toHaveBeenCalledWith("superpowers", true));
+    const list = await screen.findByRole("list", { name: "MCP library" });
+    const row = within(list).getByText("ClickUp").closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(api.servers.add).toHaveBeenCalledWith({ name: "clickup", spec: { transport: "http", url: "https://mcp.clickup.com/mcp" } }));
   });
 
-  it("installs from a source and reports failures inline", async () => {
-    api.plugins.install.mockRejectedValueOnce(new Error("Repository not found"));
-    renderWithProviders(<AddonsView />);
-    const input = await screen.findByRole("textbox", { name: "Install from a source" });
-    fireEvent.change(input, { target: { value: "acme/nope" } });
-    fireEvent.click(screen.getByRole("button", { name: "Install" }));
-    expect(await screen.findByText("Repository not found")).toBeInTheDocument();
-  });
-});
-
-describe("Add-ons: discover and sources", () => {
-  beforeEach(() => {
-    api = installApi((mock) => {
-      mock.marketplaces.list.mockResolvedValue([{ name: "team", displayName: "Team", source: "acme/plugins", builtIn: false, autoUpdate: false, status: "ready", addedAt: "" }]);
-      mock.marketplaces.browse.mockResolvedValue({ incompleteSources: [], listings: [
-        { id: "team/sentry", name: "sentry", displayName: "Sentry", marketplace: "team", description: "Errors", tags: [], supportedCapabilities: ["mcpServers"], unsupportedCapabilities: [], compatible: true, installed: false },
-        { id: "team/docs", name: "docs", displayName: "Docs", marketplace: "team", description: "Docs", tags: [], supportedCapabilities: [], unsupportedCapabilities: ["agents"], compatible: false, installed: false }
-      ] });
-      mock.marketplaces.inspect.mockImplementation(async (id: string) => ({ id, name: "sentry", displayName: "Sentry", marketplace: "team", description: "Errors", tags: [], supportedCapabilities: ["mcpServers"], unsupportedCapabilities: [], compatible: true, installed: false, manifest: null, discovered }));
-    });
-  });
-
-  it("browses, filters and installs with progress and success feedback", async () => {
-    renderWithProviders(<AddonsView />);
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
-    const list = await screen.findByRole("list", { name: "Available plugins" });
-    expect(within(list).getByText("Not supported")).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search plugins" }), { target: { value: "sentry" } });
-    expect(within(list).queryByText("Docs")).not.toBeInTheDocument();
-    fireEvent.click(within(list).getByRole("button", { name: "Sentry details" }));
-    const sheet = await screen.findByRole("dialog", { name: "Sentry" });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Install" }));
-    await waitFor(() => expect(api.marketplaces.install).toHaveBeenCalledWith("team/sentry"));
-    expect(await screen.findByText("Installed p")).toBeInTheDocument();
-  });
-
-  it.each(["resolves", "rejects"])("keeps Docs selected when the closed Sentry inspection %s", async (outcome) => {
-    const sentry = Promise.withResolvers<MarketplacePluginDetail>();
-    const docs = Promise.withResolvers<MarketplacePluginDetail>();
-    api.marketplaces.inspect.mockImplementationOnce(() => sentry.promise).mockImplementationOnce(() => docs.promise);
-    const docsDetail: MarketplacePluginDetail = {
-      id: "team/docs", name: "docs", displayName: "Docs", marketplace: "team", description: "Full Docs details",
-      tags: [], source: "acme/plugins", supportedCapabilities: [], unsupportedCapabilities: ["agents"],
-      compatible: false, installed: false, manifest: null, discovered
-    };
-
-    renderWithProviders(<AddonsView />);
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
-    const sentryRow = await screen.findByRole("button", { name: "Sentry details" });
-    const docsRow = screen.getByRole("button", { name: "Docs details" });
-    sentryRow.focus();
-    fireEvent.click(sentryRow);
-    const sentrySheet = screen.getByRole("dialog", { name: "Sentry" });
-    expect(api.marketplaces.inspect).toHaveBeenNthCalledWith(1, "team/sentry");
-    expect(within(sentrySheet).getByRole("button", { name: "Install" })).toHaveFocus();
-    fireEvent.keyDown(sentrySheet, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(sentryRow).toHaveFocus();
-
-    docsRow.focus();
-    fireEvent.click(docsRow);
-    const docsSheet = screen.getByRole("dialog", { name: "Docs" });
-    expect(docsSheet).toHaveFocus();
-    expect(api.marketplaces.inspect).toHaveBeenNthCalledWith(2, "team/docs");
-    expect(within(docsSheet).getByText(/Checking what it includes/)).toBeInTheDocument();
-
-    await act(async () => {
-      if (outcome === "resolves") {
-        sentry.resolve({
-          ...docsDetail, id: "team/sentry", name: "sentry", displayName: "Sentry", description: "Full Sentry details",
-          homepage: "https://sentry.example.test", supportedCapabilities: ["mcpServers"], unsupportedCapabilities: [], compatible: true
-        });
-      } else {
-        sentry.reject(new Error("Sentry inspection failed"));
-      }
-    });
-    expect(docsSheet).toHaveAccessibleName("Docs");
-    expect(docsSheet).toHaveFocus();
-    expect(within(docsSheet).queryByText(/Couldn't read the full details|Full Sentry details/)).not.toBeInTheDocument();
-    expect(within(docsSheet).getByText(/Checking what it includes/)).toBeInTheDocument();
-    expect(within(docsSheet).queryByRole("link", { name: "Homepage" })).not.toBeInTheDocument();
-    expect(within(docsSheet).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
-    const unavailable = within(docsSheet).getByRole("button", { name: "Not supported" });
-    expect(unavailable).toBeDisabled();
-    fireEvent.click(unavailable);
-    expect(api.marketplaces.install).not.toHaveBeenCalled();
-
-    await act(async () => { docs.resolve(docsDetail); });
-    expect(docsSheet).toHaveAccessibleName("Docs");
-    expect(within(docsSheet).getByText("Full Docs details")).toBeInTheDocument();
-    expect(within(docsSheet).queryByText(/Checking what it includes|Couldn't read the full details/)).not.toBeInTheDocument();
-    expect(unavailable).toBeDisabled();
-    fireEvent.keyDown(docsSheet, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(docsRow).toHaveFocus();
-    expect(api.marketplaces.install).not.toHaveBeenCalled();
-  });
-
-  it("refreshes every source from Discover", async () => {
-    renderWithProviders(<AddonsView />);
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Check sources for new plugins" }));
-    await waitFor(() => expect(api.marketplaces.refresh).toHaveBeenCalledWith("team"));
-  });
-
-  it("clears a selected category only after a successful refresh removes it", async () => {
-    const sentry: MarketplaceListing = {
-      id: "team/sentry", name: "sentry", displayName: "Sentry", marketplace: "team", description: "Tools",
-      category: "Monitoring", tags: [], source: "acme/plugins", supportedCapabilities: ["mcpServers"],
-      unsupportedCapabilities: [], compatible: true, installed: false
-    };
-    const docs = { ...sentry, id: "team/docs", name: "docs", displayName: "Docs", category: "Reference" };
-    const notes = { ...docs, id: "team/notes", name: "notes", displayName: "Notes", description: "Writing", category: "Writing" };
-    const partner = { ...docs, id: "partner/docs", marketplace: "partner", displayName: "Partner Docs", category: "Collaboration" };
-    const catalog = [sentry, docs, notes, partner];
-    api.marketplaces.browse.mockResolvedValue({ listings: catalog, incompleteSources: [] });
-
-    renderWithProviders(<AddonsView />);
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
-    const category = await screen.findByRole("combobox", { name: "Category" });
-    const source = screen.getByRole("combobox", { name: "Source" });
-    const search = screen.getByRole("searchbox", { name: "Search plugins" });
-    const refresh = screen.getByRole("button", { name: "Check sources for new plugins" });
-
-    fireEvent.change(source, { target: { value: "team" } });
-    fireEvent.change(search, { target: { value: "tools" } });
-    fireEvent.change(category, { target: { value: "Monitoring" } });
-    expect(within(category).getByRole("option", { name: "Writing" })).toBeInTheDocument();
-    expect(within(category).getByRole("option", { name: "Collaboration" })).toBeInTheDocument();
-
-    const updatedSentry = { ...sentry, displayName: "Updated Sentry" };
-    api.marketplaces.browse.mockResolvedValueOnce({ listings: [updatedSentry, docs, notes, partner], incompleteSources: [] });
-    fireEvent.click(refresh);
-    expect(await screen.findByRole("button", { name: "Updated Sentry details" })).toBeInTheDocument();
-    await waitFor(() => expect(refresh).toBeEnabled());
-    expect(category).toHaveValue("Monitoring");
-    expect(screen.queryByRole("button", { name: "Docs details" })).not.toBeInTheDocument();
-
-    const failedRefresh = Promise.withResolvers<MarketplaceCatalog>();
-    api.marketplaces.browse.mockImplementationOnce(() => failedRefresh.promise);
-    fireEvent.click(refresh);
-    await waitFor(() => expect(api.marketplaces.browse).toHaveBeenCalledTimes(3));
-    expect(refresh).toBeDisabled();
-    expect(category).toHaveValue("Monitoring");
-    expect(screen.getByRole("button", { name: "Updated Sentry details" })).toBeInTheDocument();
-    failedRefresh.reject(new Error("Catalog unavailable"));
-    await waitFor(() => expect(refresh).toBeEnabled());
-    expect(category).toHaveValue("Monitoring");
-    expect(screen.getByRole("button", { name: "Updated Sentry details" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Docs details" })).not.toBeInTheDocument();
-
-    api.marketplaces.browse.mockResolvedValueOnce({ listings: [{ ...updatedSentry, category: "Reference" }, docs, notes, partner], incompleteSources: [] });
-    fireEvent.click(refresh);
-    await waitFor(() => expect(refresh).toBeEnabled());
-    expect(category).toHaveValue("");
-    expect(within(category).queryByRole("option", { name: "Monitoring" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Updated Sentry details" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Docs details" })).toBeInTheDocument();
-
-    fireEvent.click(refresh);
-    await waitFor(() => expect(refresh).toBeEnabled());
-    expect(within(category).getByRole("option", { name: "Monitoring" })).toBeInTheDocument();
-    expect(category).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Sentry details" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Docs details" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Partner Docs details" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Notes details" })).not.toBeInTheDocument();
-    expect(source).toHaveValue("team");
-    expect(search).toHaveValue("tools");
-  });
-
-  it("adds a source with an optional catalog path and toggles auto-update", async () => {
+  it("adds, toggles and lists library sources", async () => {
     renderWithProviders(<AddonsView />);
     fireEvent.click(screen.getByRole("tab", { name: /Sources/ }));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Add a source" }), { target: { value: "acme/more" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Catalog file" }), { target: { value: "plugins/marketplace.json" } });
+    const sources = await screen.findByRole("list", { name: "Library sources" });
+    expect(within(sources).getByText("Built-in")).toBeInTheDocument();
+    fireEvent.click(within(sources).getByRole("switch", { name: "Use mcpx catalog" }));
+    await waitFor(() => expect(api.mcpLibrary.setSourceEnabled).toHaveBeenCalledWith("mcpx", false));
+    fireEvent.change(screen.getByRole("textbox", { name: "Add a source" }), { target: { value: "https://team.test/catalog.json" } });
     fireEvent.click(screen.getByRole("button", { name: "Add source" }));
-    await waitFor(() => expect(api.marketplaces.add).toHaveBeenCalledWith("acme/more", "plugins/marketplace.json"));
-    fireEvent.click(screen.getByRole("switch", { name: "Auto-update Team" }));
-    await waitFor(() => expect(api.marketplaces.setAutoUpdate).toHaveBeenCalledWith("team", true));
+    await waitFor(() => expect(api.mcpLibrary.addSource).toHaveBeenCalledWith("https://team.test/catalog.json"));
   });
 });
 
@@ -259,7 +84,7 @@ describe("Add-ons: skills", () => {
     fireEvent.click(screen.getByRole("button", { name: "brainstorming" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(editor).toHaveValue("my draft");
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Library/ }));
     expect(screen.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     fireEvent.click(screen.getByRole("button", { name: "More actions for release-notes" }));
@@ -542,7 +367,7 @@ describe("Add-ons: skills", () => {
     renderWithProviders(<AddonsView />);
     fireEvent.click(screen.getByRole("tab", { name: /Skills/ }));
     fireEvent.change(await screen.findByRole("textbox", { name: "Contents of release-notes" }), { target: { value: "draft" } });
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Library/ }));
     expect(screen.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByRole("textbox", { name: "Contents of release-notes" })).toHaveValue("draft");

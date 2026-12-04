@@ -110,7 +110,13 @@ export const IPC = {
   MARKETPLACE_SET_AUTO_UPDATE: "mcpx:marketplace-set-auto-update",
   MARKETPLACE_BROWSE: "mcpx:marketplace-browse",
   MARKETPLACE_INSPECT_PLUGIN: "mcpx:marketplace-inspect-plugin",
-  MARKETPLACE_INSTALL_PLUGIN: "mcpx:marketplace-install-plugin"
+  MARKETPLACE_INSTALL_PLUGIN: "mcpx:marketplace-install-plugin",
+
+  // MCP server library (remote catalogs of installable servers)
+  MCP_LIBRARY_BROWSE: "mcpx:mcp-library-browse",
+  MCP_LIBRARY_ADD_SOURCE: "mcpx:mcp-library-add-source",
+  MCP_LIBRARY_REMOVE_SOURCE: "mcpx:mcp-library-remove-source",
+  MCP_LIBRARY_SET_SOURCE_ENABLED: "mcpx:mcp-library-set-source-enabled"
 } as const;
 
 export type IpcChannelKey = keyof typeof IPC;

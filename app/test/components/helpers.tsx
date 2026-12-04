@@ -126,6 +126,15 @@ export function createApi() {
     marketplaces: {
       list: vi.fn(async () => []), add: vi.fn(async () => ({ displayName: "Team" })), refresh: vi.fn(async () => ({ updated: [], errors: [] })), remove: vi.fn(async () => ({})),
       setAutoUpdate: vi.fn(async () => ({})), browse: vi.fn(async () => ({ listings: [], incompleteSources: [] })), inspect: vi.fn(async () => ({})), install: vi.fn(async () => ({ name: "p" }))
+    },
+    mcpLibrary: {
+      browse: vi.fn(async (_refresh?: boolean) => ({
+        entries: [] as Array<{ id: string; name: string; description?: string; category?: string; url: string; sources: string[] }>,
+        sources: [{ id: "mcpx", url: "https://example.test/catalog.json", name: "mcpx", builtIn: true, enabled: true, serverCount: 0, origin: "live" as const }] as Array<Record<string, unknown>>
+      })),
+      addSource: vi.fn(async (url: string) => ({ id: "src-1", url, name: "Team", builtIn: false, enabled: true, serverCount: 1 })),
+      removeSource: vi.fn(async (id: string) => ({ id, success: true })),
+      setSourceEnabled: vi.fn(async (id: string, enabled: boolean) => ({ id, url: "", name: id, builtIn: id === "mcpx", enabled }))
     }
   };
   return api as typeof api & Record<string, unknown>;

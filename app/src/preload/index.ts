@@ -173,6 +173,13 @@ const api = {
     browse: bind(IPC.MARKETPLACE_BROWSE),
     inspect: bind(IPC.MARKETPLACE_INSPECT_PLUGIN),
     install: bind(IPC.MARKETPLACE_INSTALL_PLUGIN)
+  },
+
+  mcpLibrary: {
+    browse: bind(IPC.MCP_LIBRARY_BROWSE),
+    addSource: bind(IPC.MCP_LIBRARY_ADD_SOURCE),
+    removeSource: bind(IPC.MCP_LIBRARY_REMOVE_SOURCE),
+    setSourceEnabled: bind(IPC.MCP_LIBRARY_SET_SOURCE_ENABLED)
   }
 };
 

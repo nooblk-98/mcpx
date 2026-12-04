@@ -2,24 +2,23 @@ import { useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { Button, ConfirmDialog, Tabs } from "../../components/ui";
 import { PageBody, PageHeader } from "../../shell/PageHeader";
-import { usePlugins, useSkills, useMarketplaces } from "../../hooks/useAddons";
-import { InstalledTab } from "./InstalledTab";
-import { DiscoverTab } from "./DiscoverTab";
+import { useSkills } from "../../hooks/useAddons";
+import { useMcpLibrary } from "../../hooks/useMcpLibrary";
+import { LibraryTab } from "./LibraryTab";
+import { McpSourcesTab } from "./McpSourcesTab";
 import { SkillsTab } from "./SkillsTab";
-import { SourcesTab } from "./SourcesTab";
 import { ShareDialog } from "./ShareDialog";
 import "./Addons.css";
 
-type AddonTab = "installed" | "discover" | "skills" | "sources";
+type AddonTab = "library" | "skills" | "sources";
 
 export function AddonsView({ focusInstalled = false }: { focusInstalled?: boolean }) {
-  const [tab, setTab] = useState<AddonTab>("installed");
+  const [tab, setTab] = useState<AddonTab>("library");
   const [pendingTab, setPendingTab] = useState<AddonTab | null>(null);
   const [skillsDirty, setSkillsDirty] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const plugins = usePlugins();
+  const library = useMcpLibrary();
   const skills = useSkills();
-  const sources = useMarketplaces();
 
   function selectTab(next: AddonTab) {
     if (next === tab) return;
@@ -34,26 +33,24 @@ export function AddonsView({ focusInstalled = false }: { focusInstalled?: boolea
     <>
       <PageHeader
         title="Add-ons"
-        description="Plugins and skills that extend every AI app mcpx manages."
+        description="Browse MCP servers to install, and manage skills for every AI app mcpx manages."
         actions={<Button icon={ArrowLeftRight} onClick={() => setSharing(true)}>Import / export environment</Button>}
       />
       <PageBody>
         <Tabs<AddonTab>
           label="Add-ons"
           value={tab}
-          autoFocusTab={focusInstalled ? "installed" : undefined}
+          autoFocusTab={focusInstalled ? "library" : undefined}
           onChange={selectTab}
           items={[
-            { id: "installed", label: "Installed", count: plugins.data?.length },
-            { id: "discover", label: "Discover" },
+            { id: "library", label: "Library", count: library.data?.entries.length },
             { id: "skills", label: "Skills", count: skills.data?.length },
-            { id: "sources", label: "Sources", count: sources.data?.length }
+            { id: "sources", label: "Sources", count: library.data?.sources.length }
           ]}
         >
-          {tab === "installed" && <InstalledTab onDiscover={() => setTab("discover")} />}
-          {tab === "discover" && <DiscoverTab onManageSources={() => setTab("sources")} />}
+          {tab === "library" && <LibraryTab onManageSources={() => setTab("sources")} />}
           {tab === "skills" && <SkillsTab onDirtyChange={setSkillsDirty} />}
-          {tab === "sources" && <SourcesTab />}
+          {tab === "sources" && <McpSourcesTab />}
         </Tabs>
       </PageBody>
       {sharing && <ShareDialog open onClose={() => setSharing(false)} />}
