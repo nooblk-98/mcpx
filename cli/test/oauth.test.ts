@@ -527,6 +527,52 @@ describe("runOAuthLogin success", () => {
   });
 });
 
+describe("runOAuthLogin re-authentication", () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop();
+      if (fn) await fn();
+    }
+  });
+
+  it("opens the browser instead of silently refreshing tokens stored under the current or legacy name", async () => {
+    const env = setupTempEnv("mcpx-oauth-");
+    cleanups.push(env.restore);
+
+    const upstream = await startWorkingOAuthUpstream();
+    cleanups.push(() => closeServer(upstream.server));
+
+    const secrets = new SecretsManager();
+    const serverName = "test-server";
+    seedClientSecret(secrets, serverName);
+    const stale = JSON.stringify({
+      tokens: { access_token: "revoked", token_type: "Bearer", refresh_token: "revoked-refresh" },
+      obtainedAt: 1
+    });
+    // Older builds stored tokens under the un-hashed name; readers still fall back to it.
+    secrets.setSecret(`oauth_${serverName}_tokens`, stale);
+    secrets.setSecret(oauthSecretNames(serverName).tokens, stale);
+
+    const spec: HttpServerSpec = { transport: "http", url: `${upstream.url}/mcp` };
+    const configPath = `${env.root}/config/mcpx/config.json`;
+    seedConfigWithServer(configPath, serverName, spec);
+    const opened: string[] = [];
+
+    const result = await runOAuthLogin(serverName, spec, secrets, async (url) => { opened.push(url); }, configPath, {
+      redirectUrl: "http://127.0.0.1:9/callback",
+      waitForCode: async () => ({ code: "fake-authorization-code" })
+    });
+
+    expect(result).toEqual({ serverName, authorized: true });
+    expect(opened).toHaveLength(1);
+    expect(JSON.parse(secrets.getSecret(oauthSecretNames(serverName).tokens)!).tokens.access_token).toBe("fresh-access-token");
+    // The legacy mirror is rewritten with the fresh tokens, never left stale.
+    expect(JSON.parse(secrets.getSecret(`oauth_${serverName}_tokens`)!).tokens.access_token).toBe("fresh-access-token");
+  });
+});
+
 describe("runOAuthLogin default loopback callback server", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
 

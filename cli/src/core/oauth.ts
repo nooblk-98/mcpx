@@ -686,7 +686,10 @@ export async function runOAuthLogin(
     const clientName = oauthSecretName(serverName, "client");
 
     // Snapshot existing tokens so we can restore them if the flow fails.
+    // Tokens may also live under the pre-hash legacy name, which readers fall back to.
+    const legacyTokensName = legacyOAuthSecretName(serverName, "tokens");
     const backupTokens = secrets.getSecret(oauthName);
+    const backupLegacyTokens = secrets.getSecret(legacyTokensName);
     const backupClient = secrets.getSecret(clientName);
 
     // Clear verifier and discovery so the fresh flow starts clean (DCR, PKCE, etc.).
@@ -696,7 +699,9 @@ export async function runOAuthLogin(
     // would refresh them and report AUTHORIZED without a browser step, even
     // when the server has revoked them. The backup above restores them if
     // this flow fails, so working credentials are never lost.
-    if (backupTokens) secrets.removeSecret(oauthName);
+    if (backupTokens || backupLegacyTokens) {
+      new McpxOAuthProvider(serverName, secrets).invalidateCredentials("tokens");
+    }
 
     const state = crypto.randomUUID();
     let callbackServer: http.Server | undefined;
@@ -761,6 +766,7 @@ export async function runOAuthLogin(
     } catch (error) {
       // Restore tokens on failure so working credentials are never destroyed
       if (backupTokens) secrets.setSecret(oauthName, backupTokens);
+      if (backupLegacyTokens) secrets.setSecret(legacyTokensName, backupLegacyTokens);
       if (backupClient) secrets.setSecret(clientName, backupClient);
       new McpxOAuthProvider(serverName, secrets).invalidateCredentials("verifier");
       throw error;
