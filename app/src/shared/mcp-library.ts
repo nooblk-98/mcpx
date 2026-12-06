@@ -5,6 +5,11 @@ export interface McpLibraryEntry {
   description?: string;
   category?: string;
   url: string;
+  /**
+   * Set for self-hosted servers (like n8n): `url` is an example, and Install
+   * asks for the person's own address, keeping the URL's path.
+   */
+  hostPrompt?: string;
   /** Source ids that list this server. */
   sources: string[];
 }

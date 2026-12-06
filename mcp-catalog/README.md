@@ -31,6 +31,19 @@ source is enabled by default and can be turned off in **Add-ons → Sources**.
 `https://thesvg.org/icons/<slug>/default.svg`). Only remote (Streamable HTTP or SSE)
 servers are listed; servers that need sign-in prompt for it after install.
 
+For self-hosted servers with no shared address (like n8n), set `url` to an
+example URL with the right path and add `hostPrompt`, the label of the field
+that asks for the person's own address:
+
+```json
+{ "id": "n8n", "name": "n8n", "url": "https://your-n8n.example.com/mcp-server/http", "hostPrompt": "Your n8n address" }
+```
+
+Install then uses their address with the example's path, for example
+`n8n.acme.com` becomes `https://n8n.acme.com/mcp-server/http`. Older mcpx
+versions ignore `hostPrompt`. An entry that isn't valid is skipped; the rest
+of the catalog still loads.
+
 To add your own collection, host a file in this format anywhere reachable over
 HTTPS and add its URL under **Add-ons → Sources**.
 

@@ -15,6 +15,22 @@ function normalize(url: string): string {
   return url.trim().replace(/\/+$/, "").toLowerCase();
 }
 
+/** `https://your-n8n.example.com/mcp-server/http` + `n8n.acme.com` → `https://n8n.acme.com/mcp-server/http`. */
+export function urlForHost(template: string, host: string): string {
+  const trimmed = host.trim();
+  if (!trimmed) throw new Error("Enter your server's address.");
+  let base: URL;
+  try {
+    base = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  } catch {
+    throw new Error("That doesn't look like an address. Try something like n8n.example.com.");
+  }
+  const path = new URL(template);
+  // Keep a sub-path the instance is served under (https://example.com/n8n).
+  const prefix = base.pathname.replace(/\/+$/, "");
+  return `${base.origin}${prefix}${path.pathname}${path.search}`;
+}
+
 function uniqueName(base: string, existing: string[]): string {
   if (!existing.includes(base)) return base;
   let index = 2;
@@ -37,6 +53,13 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
     return byUrl;
   }, [servers]);
   const names = servers.map((server) => server.name);
+  const installedAs = (entry: McpLibraryEntry) => {
+    if (!entry.hostPrompt) return installed.get(normalize(entry.url));
+    // Self-hosted: any server whose URL ends with the entry's path.
+    const path = normalize(new URL(entry.url).pathname);
+    for (const [url, name] of installed) if (url.endsWith(path)) return name;
+    return undefined;
+  };
 
   const entries = library.data?.entries ?? [];
   const needle = query.trim().toLowerCase();
@@ -97,7 +120,7 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
           <p className="visually-hidden" role="status">{plural(visible.length, "server")}</p>
           <List label="MCP library">
             {visible.map((entry) => (
-              <LibraryRow key={entry.url} entry={entry} installedAs={installed.get(normalize(entry.url))} names={names} />
+              <LibraryRow key={entry.url} entry={entry} installedAs={installedAs(entry)} names={names} />
             ))}
           </List>
         </>
@@ -109,10 +132,14 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
 function LibraryRow({ entry, installedAs, names }: { entry: McpLibraryEntry; installedAs?: string; names: string[] }) {
   const toast = useToast();
   const { openServer } = useNavigation();
+  const [asking, setAsking] = useState(false);
+  const [host, setHost] = useState("");
 
   const install = useMutation(async () => {
+    const url = entry.hostPrompt ? urlForHost(entry.url, host) : entry.url;
     const name = uniqueName(entry.id, names);
-    const result = await api().servers.add({ name, spec: { transport: "http", url: entry.url } });
+    const result = await api().servers.add({ name, spec: { transport: "http", url } });
+    setAsking(false);
     await refreshStatus();
     if (result.authRequired) {
       toast.success(`Added ${entry.name}`, "Sign in to finish connecting it.");
@@ -126,13 +153,34 @@ function LibraryRow({ entry, installedAs, names }: { entry: McpLibraryEntry; ins
     <ListRow
       leading={<BrandIcon name={entry.id} target={entry.url} fallback={Globe} />}
       title={<>{entry.name}{entry.category && <Badge>{entry.category}</Badge>}</>}
-      subtitle={entry.description ? `${entry.description} · ${entry.url}` : entry.url}
+      subtitle={entry.hostPrompt ? (entry.description ?? "Self-hosted: you'll enter your own address.") : entry.description ? `${entry.description} · ${entry.url}` : entry.url}
       trailing={installedAs ? (
         <Button size="sm" icon={Check} onClick={() => openServer(installedAs)}>Added</Button>
-      ) : (
+      ) : entry.hostPrompt && !asking ? (
+        <Button size="sm" variant="primary" icon={Plus} onClick={() => setAsking(true)}>Install…</Button>
+      ) : entry.hostPrompt ? null : (
         <Button size="sm" variant="primary" icon={Plus} loading={install.pending} onClick={() => void install.run()}>Install</Button>
       )}
     >
+      {entry.hostPrompt && asking && !installedAs && (
+        <form
+          className="toolbar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!install.pending) void install.run();
+          }}
+        >
+          <Input
+            label={entry.hostPrompt}
+            placeholder={new URL(entry.url).host}
+            value={host}
+            autoFocus
+            onChange={(event) => setHost(event.target.value)}
+          />
+          <Button type="submit" size="sm" variant="primary" loading={install.pending}>Add</Button>
+          <Button size="sm" onClick={() => { setAsking(false); install.reset(); }}>Cancel</Button>
+        </form>
+      )}
       {install.error && <InlineAlert tone="danger" onDismiss={install.reset}>{install.error}</InlineAlert>}
     </ListRow>
   );

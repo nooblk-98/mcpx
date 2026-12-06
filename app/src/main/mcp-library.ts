@@ -15,15 +15,23 @@ import {
 const FETCH_TIMEOUT_MS = 8_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
+const serverSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  url: z.string().url().refine((value) => /^https?:\/\//i.test(value), "Server URL must be http(s)"),
+  hostPrompt: z.string().trim().min(1).optional()
+}).passthrough();
+
+// One malformed entry is skipped rather than failing the whole catalog, so a
+// catalog can gain new kinds of entries without breaking older apps.
 const catalogSchema = z.object({
   name: z.string().optional(),
-  servers: z.array(z.object({
-    id: z.string().trim().min(1),
-    name: z.string().trim().min(1),
-    description: z.string().optional(),
-    category: z.string().optional(),
-    url: z.string().url().refine((value) => /^https?:\/\//i.test(value), "Server URL must be http(s)")
-  }).passthrough())
+  servers: z.array(z.unknown()).transform((servers) => servers.flatMap((server) => {
+    const parsed = serverSchema.safeParse(server);
+    return parsed.success ? [parsed.data] : [];
+  }))
 });
 type Catalog = z.infer<typeof catalogSchema>;
 
@@ -179,6 +187,7 @@ export async function browseMcpLibrary(refresh = false): Promise<McpLibraryRepor
         description: server.description,
         category: server.category,
         url: server.url,
+        hostPrompt: server.hostPrompt,
         sources: [view.id]
       });
     }

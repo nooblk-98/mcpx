@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { SKILLS_KEY } from "../../src/renderer/hooks/useAddons";
 import { invalidate } from "../../src/renderer/lib/query";
 import { AddonsView } from "../../src/renderer/views/addons/AddonsView";
+import { urlForHost } from "../../src/renderer/views/addons/LibraryTab";
 import { installApi, renderWithProviders, type TestApi } from "./helpers";
 
 let api: TestApi;
@@ -473,5 +474,26 @@ describe("Add-ons: skill browser and auto-update", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     await waitFor(() => expect(api.skills.checkUpdates).toHaveBeenCalled());
     expect(await screen.findByText("Updated lark-doc")).toBeInTheDocument();
+  });
+});
+
+describe("Add-ons: self-hosted library servers", () => {
+  const n8n = { id: "n8n", name: "n8n", description: "Workflows", category: "Automation", url: "https://your-n8n.example.com/mcp-server/http", hostPrompt: "Your n8n address", sources: ["mcpx"] };
+
+  it("builds the server URL from the person's address", () => {
+    expect(urlForHost(n8n.url, "n8n.acme.com")).toBe("https://n8n.acme.com/mcp-server/http");
+    expect(urlForHost(n8n.url, "http://192.168.1.5:5678/")).toBe("http://192.168.1.5:5678/mcp-server/http");
+    expect(urlForHost(n8n.url, "https://acme.com/n8n/")).toBe("https://acme.com/n8n/mcp-server/http");
+    expect(() => urlForHost(n8n.url, "  ")).toThrow();
+  });
+
+  it("asks for the address before installing", async () => {
+    api = installApi((mock) => mock.mcpLibrary.browse.mockResolvedValue({ entries: [n8n], sources: [builtIn] }));
+    renderWithProviders(<AddonsView />);
+    const list = await screen.findByRole("list", { name: "MCP library" });
+    fireEvent.click(within(list).getByRole("button", { name: "Install…" }));
+    fireEvent.change(within(list).getByRole("textbox", { name: "Your n8n address" }), { target: { value: "n8n.acme.com" } });
+    fireEvent.click(within(list).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(api.servers.add).toHaveBeenCalledWith({ name: "n8n", spec: { transport: "http", url: "https://n8n.acme.com/mcp-server/http" } }));
   });
 });
