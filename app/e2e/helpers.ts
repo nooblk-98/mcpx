@@ -28,7 +28,7 @@ export interface Sandbox {
  * cli/src/core/paths.ts, which reads these env vars before falling back to
  * the real home directory.
  */
-export function createSandbox(options: { config?: object } = {}): Sandbox {
+export function createSandbox(options: { config?: object; env?: NodeJS.ProcessEnv } = {}): Sandbox {
   const home = mkdtempSync(join(tmpdir(), "mcpx-e2e-home-"));
   const configHome = mkdtempSync(join(tmpdir(), "mcpx-e2e-config-"));
   const dataHome = mkdtempSync(join(tmpdir(), "mcpx-e2e-data-"));
@@ -41,6 +41,7 @@ export function createSandbox(options: { config?: object } = {}): Sandbox {
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    ...options.env,
     HOME: home,
     MCPX_CONFIG_HOME: configHome,
     MCPX_DATA_HOME: dataHome,
@@ -215,7 +216,7 @@ export interface AppContext {
  * cleans up (app process, detached daemon, temp dirs). Set
  * MCPX_E2E_EXECUTABLE to run against an installed build instead.
  */
-export async function withDashboard(body: (context: AppContext) => Promise<void>, options: { config?: object } = {}): Promise<void> {
+export async function withDashboard(body: (context: AppContext) => Promise<void>, options: { config?: object; env?: NodeJS.ProcessEnv } = {}): Promise<void> {
   const sandbox = createSandbox(options);
   const executablePath = process.env.MCPX_E2E_EXECUTABLE;
   let app: ElectronApplication | undefined;
