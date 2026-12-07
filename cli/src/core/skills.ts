@@ -324,23 +324,78 @@ export async function updateChangedSkills(): Promise<SkillUpdateCheck[]> {
   return results;
 }
 
+let skillInstallFailureForTests: "copy" | "state" | null = null;
+
+/** Test hook: force a failure inside the install transaction. Production leaves it null. */
+export function setSkillInstallFailureForTests(kind: "copy" | "state" | null): void {
+  skillInstallFailureForTests = kind;
+}
+
+/**
+ * Installs beside the live tree, validates the copy, then swaps it in. The
+ * previous tree is kept at `<id>.previous` until state is written, and any
+ * failure restores it so an update can never leave the skill missing or split.
+ */
 function finishSkillInstall(selected: { id: string; root: string }, stateSource: string): Skill {
   validateSkillId(selected.id);
-  const destination = path.join(getSkillPackagesRoot(), selected.id);
-  ensureDir(path.dirname(destination));
+  const packagesRoot = getSkillPackagesRoot();
+  ensureDir(packagesRoot);
+  const destination = path.join(packagesRoot, selected.id);
   const state = readSkillState();
-  if (fs.existsSync(destination)) {
-    if (state[selected.id]?.pinned) throw new Error(`Skill "${selected.id}" is pinned; unpin it before updating`);
-    const previousPath = `${destination}.previous`;
-    if (fs.existsSync(previousPath)) fs.rmSync(previousPath, { recursive: true, force: true });
-    fs.renameSync(destination, previousPath);
-    state[selected.id] = { ...state[selected.id], source: stateSource, skillName: selected.id, pinned: false, previousPath };
-  } else {
-    state[selected.id] = { source: stateSource, skillName: selected.id, pinned: false };
+  const hadDestination = fs.existsSync(destination);
+  if (hadDestination && state[selected.id]?.pinned) {
+    throw new Error(`Skill "${selected.id}" is pinned; unpin it before updating`);
   }
-  fs.cpSync(selected.root, destination, { recursive: true, dereference: true });
-  writeSkillState(state);
-  return { id: selected.id, content: fs.readFileSync(path.join(destination, "SKILL.md"), "utf8"), root: destination, source: "installed", readOnly: true };
+
+  const stagingPath = `${destination}.staging-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+  const previousPath = `${destination}.previous`;
+
+  try {
+    fs.cpSync(selected.root, stagingPath, { recursive: true, dereference: true });
+    if (skillInstallFailureForTests === "copy") throw new Error("Injected skill copy failure");
+    if (!fs.existsSync(path.join(stagingPath, "SKILL.md"))) {
+      throw new Error(`Agent Skill is missing SKILL.md: ${selected.id}`);
+    }
+    // Validate under the final name: the staging folder name is only temporary.
+    validateAgentSkillDirectory(stagingPath, selected.id);
+
+    if (fs.existsSync(previousPath)) fs.rmSync(previousPath, { recursive: true, force: true });
+    if (hadDestination) fs.renameSync(destination, previousPath);
+    try {
+      fs.renameSync(stagingPath, destination);
+    } catch (swapError) {
+      if (hadDestination && fs.existsSync(previousPath) && !fs.existsSync(destination)) fs.renameSync(previousPath, destination);
+      throw swapError;
+    }
+
+    const nextState: SkillState = {
+      ...state,
+      [selected.id]: {
+        ...state[selected.id],
+        source: stateSource,
+        skillName: selected.id,
+        pinned: false,
+        ...(hadDestination ? { previousPath } : {})
+      }
+    };
+    try {
+      if (skillInstallFailureForTests === "state") throw new Error("Injected skill state write failure");
+      writeSkillState(nextState);
+    } catch (stateError) {
+      // Disk already holds the new tree; put the old one back so state matches.
+      fs.rmSync(destination, { recursive: true, force: true });
+      if (hadDestination && fs.existsSync(previousPath)) fs.renameSync(previousPath, destination);
+      throw stateError;
+    }
+
+    return { id: selected.id, content: fs.readFileSync(path.join(destination, "SKILL.md"), "utf8"), root: destination, source: "installed", readOnly: true };
+  } catch (error) {
+    fs.rmSync(stagingPath, { recursive: true, force: true });
+    if (hadDestination && !fs.existsSync(destination) && fs.existsSync(previousPath)) {
+      fs.renameSync(previousPath, destination);
+    }
+    throw error;
+  }
 }
 
 export function pinSkill(id: string): void {

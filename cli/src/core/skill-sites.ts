@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 
 /**
@@ -13,6 +15,7 @@ import path from "node:path";
  */
 
 const FETCH_TIMEOUT_MS = 15_000;
+const MAX_REDIRECTS = 5;
 const MAX_INDEX_BYTES = 5 * 1024 * 1024;
 const MAX_SKILL_BYTES = 50 * 1024 * 1024;
 const MAX_SKILL_FILES = 4096;
@@ -37,33 +40,118 @@ export interface SkillSiteSource {
   origin: string;
 }
 
-async function fetchLimited(url: string, limit: number, accept = "*/*"): Promise<{ status: number; body: Buffer }> {
+export type DnsLookup = (hostname: string, options: { all: true; verbatim: boolean }) => Promise<Array<{ address: string; family: number }>>;
+const defaultLookup: DnsLookup = dns.lookup as unknown as DnsLookup;
+
+function isPrivateIPv4(ip: string): boolean {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // multicast + reserved
+  if (a === 192 && (b === 0 || b === 88)) return true; // 192.0.0.0/24, 192.88.99.0/24
+  if (a === 198 && (b === 18 || b === 19 || b === 51)) return true; // benchmarking + test net
+  if (a === 203 && b === 0) return true; // documentation
+  return false;
+}
+
+function isPrivateIPv6(raw: string): boolean {
+  const ip = raw.toLowerCase().split("%")[0] ?? raw.toLowerCase();
+  if (ip === "::" || ip === "::1") return true;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (mapped?.[1]) return isPrivateIPv4(mapped[1]);
+  if (/^f[cd][0-9a-f]{2}:/.test(ip)) return true; // fc00::/7 unique local
+  if (/^fe[89ab][0-9a-f]:/.test(ip)) return true; // fe80::/10 link local
+  if (ip.startsWith("ff")) return true; // multicast
+  return false;
+}
+
+/** True for loopback, private, link-local, CGNAT, multicast and reserved addresses. */
+export function isPrivateAddress(address: string): boolean {
+  const version = net.isIP(address);
+  if (version === 4) return isPrivateIPv4(address);
+  if (version === 6) return isPrivateIPv6(address);
+  return true; // Hostnames and malformed values are never treated as public.
+}
+
+/**
+ * Enforces the download policy: HTTPS only, no credentials, and no host that
+ * resolves to a non-public address. `lookup` is injectable so tests never
+ * touch the network.
+ */
+export async function assertSafeFetchUrl(raw: string | URL, lookup: DnsLookup = defaultLookup): Promise<URL> {
+  const url = raw instanceof URL ? new URL(raw.toString()) : new URL(raw);
+  if (url.protocol !== "https:") throw new Error(`Refusing to fetch non-HTTPS URL: ${url.href}`);
+  if (url.username || url.password) throw new Error(`Refusing to fetch a URL with credentials: ${url.href}`);
+  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host) throw new Error("Refusing to fetch a URL without a host");
+  if (host === "localhost" || host.endsWith(".localhost")) {
+    throw new Error(`Refusing to fetch ${url.hostname}: it is a loopback address.`);
+  }
+
+  let records: Array<{ address: string; family: number }>;
+  try {
+    records = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new Error(`Could not resolve ${url.hostname}`);
+  }
+  if (!Array.isArray(records) || records.length === 0) throw new Error(`Could not resolve ${url.hostname}`);
+  for (const record of records) {
+    if (isPrivateAddress(record.address)) {
+      throw new Error(`Refusing to fetch ${url.hostname}: it resolves to a private or reserved address.`);
+    }
+  }
+  return url;
+}
+
+async function fetchLimited(rawUrl: string, limit: number, accept = "*/*", lookup: DnsLookup = defaultLookup): Promise<{ status: number; body: Buffer }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { accept, "user-agent": "mcpx" }, redirect: "follow" });
-    const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > limit) throw new Error(`${url} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
-    const chunks: Buffer[] = [];
-    let total = 0;
-    if (response.body) {
-      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-        total += chunk.byteLength;
-        if (total > limit) throw new Error(`${url} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
-        chunks.push(Buffer.from(chunk));
+    let current = await assertSafeFetchUrl(rawUrl, lookup);
+    for (let redirects = 0; ; redirects += 1) {
+      if (redirects > MAX_REDIRECTS) throw new Error(`Too many redirects loading ${rawUrl}`);
+      // Redirects are followed by hand so every hop is re-validated instead of
+      // letting the fetch implementation chase an index entry into a private host.
+      const response = await fetch(current.toString(), { signal: controller.signal, headers: { accept, "user-agent": "mcpx" }, redirect: "manual" });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        try { await response.body?.cancel(); } catch { /* best effort */ }
+        if (!location) throw new Error(`Redirect from ${current.href} had no location`);
+        current = await assertSafeFetchUrl(new URL(location, current), lookup);
+        continue;
       }
+      const declared = Number(response.headers.get("content-length") ?? "0");
+      if (declared > limit) throw new Error(`${current.href} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
+      const chunks: Buffer[] = [];
+      let total = 0;
+      if (response.body) {
+        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+          total += chunk.byteLength;
+          if (total > limit) throw new Error(`${current.href} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
+          chunks.push(Buffer.from(chunk));
+        }
+      }
+      return { status: response.status, body: Buffer.concat(chunks) };
     }
-    return { status: response.status, body: Buffer.concat(chunks) };
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw new Error(`Timed out loading ${url}`);
+    if (error instanceof Error && error.name === "AbortError") throw new Error(`Timed out loading ${rawUrl}`);
     throw error;
   } finally {
     clearTimeout(timer);
   }
 }
 
-function listingKind(source: string): SkillsShListing["kind"] {
-  return /^[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*$/i.test(source) ? "github" : "site";
+/** Test seam: exercises the production fetch/redirect policy without DNS access. */
+export function fetchLimitedForTests(url: string, limit: number, lookup: DnsLookup): Promise<{ status: number; body: Buffer }> {
+  return fetchLimited(url, limit, "*/*", lookup);
+}
+
+function listingKind(source: string): SkillsShListing["kind"] {  return /^[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*$/i.test(source) ? "github" : "site";
 }
 
 function toListings(items: Array<{ source?: unknown; skillId?: unknown; skill_id?: unknown; name?: unknown; installs?: unknown }>): SkillsShListing[] {
@@ -127,10 +215,10 @@ export async function searchSkillsSh(query: string, limit = 50): Promise<SkillsS
  */
 export function parseSkillSiteSource(source: string): SkillSiteSource | undefined {
   const trimmed = source.trim();
-  const skillsShSite = /^https?:\/\/(?:www\.)?skills\.sh\/site\/([a-z0-9.-]+\.[a-z]{2,})(?:\/|$)/i.exec(trimmed);
+  const skillsShSite = /^https:\/\/(?:www\.)?skills\.sh\/site\/([a-z0-9.-]+\.[a-z]{2,})(?:\/|$)/i.exec(trimmed);
   if (skillsShSite) return { origin: `https://${skillsShSite[1].toLowerCase()}/` };
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(trimmed)) return { origin: `https://${trimmed.toLowerCase()}/` };
-  const url = /^https?:\/\/[^/]+\/?$/i.test(trimmed) ? new URL(trimmed) : undefined;
+  const url = /^https:\/\/[^/]+\/?$/i.test(trimmed) ? new URL(trimmed) : undefined;
   if (url && url.hostname !== "github.com" && url.hostname.includes(".")) {
     return { origin: `${url.protocol}//${url.host}/` };
   }
