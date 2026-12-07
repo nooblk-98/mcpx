@@ -464,26 +464,31 @@ export async function shutdownTelemetry(): Promise<void> {
   if (!current) {
     return;
   }
-  // Opt-out must discard the in-memory queue before PostHog's shutdown can
-  // perform its normal drain/flush behavior.
-  try {
-    // Mark this client opted out before clearing its queues so any capture
-    // already scheduled on the client becomes a no-op as well.
-    await current.disable();
-  } catch {
-    // Queue cleanup below still prevents normal shutdown from draining data.
-  }
-  for (const queueKey of ["queue", "ai_queue", "ai_capture_queue", "logs_queue"] as const) {
+  // A normal exit must drain queued events. Only an opt-out (or a now-disabled
+  // environment/provider) discards the queue before PostHog can send it.
+  const discard = !posthogAllowed(loadTelemetryPreferences());
+  if (discard) {
     try {
-      current.setPersistedProperty(queueKey as never, null);
+      // Mark this client opted out before clearing its queues so any capture
+      // already scheduled on the client becomes a no-op as well.
+      await current.disable();
     } catch {
-      // Queue cleanup is best-effort; capture is already disabled above.
+      // Queue cleanup below still prevents normal shutdown from draining data.
+    }
+    for (const queueKey of ["queue", "ai_queue", "ai_capture_queue", "logs_queue"] as const) {
+      try {
+        current.setPersistedProperty(queueKey as never, null);
+      } catch {
+        // Queue cleanup is best-effort; capture is already disabled above.
+      }
     }
   }
   try {
+    // A normal shutdown may wait for the final request; an opt-out does not.
+    // The outer race also caps a stuck initialization promise.
     await Promise.race([
-      current.shutdown(),
-      new Promise<void>((resolve) => setTimeout(resolve, 250))
+      current.shutdown(discard ? 250 : 2_500),
+      new Promise<void>((resolve) => setTimeout(resolve, discard ? 300 : 2_800))
     ]).catch(() => undefined);
   } catch {
     // Diagnostics must never affect the operation being reported.

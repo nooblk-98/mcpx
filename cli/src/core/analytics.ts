@@ -9,7 +9,6 @@
 import {
   captureAnalyticsEvent,
   captureAnalyticsException,
-  flushTelemetry,
   shutdownTelemetry
 } from "./telemetry.js";
 
@@ -34,8 +33,6 @@ export function captureException(error: unknown, additionalProperties?: Record<s
  * Must be awaited before the CLI process exits.
  */
 export async function shutdown(): Promise<void> {
-  // Flush while the client still accepts captures; shutdownTelemetry() also
-  // drops the queue, which is correct for opt-out but would lose these events.
-  await flushTelemetry(1_000);
+  // Normal shutdown drains the queue; only an opt-out discards it.
   await shutdownTelemetry();
 }

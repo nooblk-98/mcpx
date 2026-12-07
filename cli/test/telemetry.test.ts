@@ -152,7 +152,7 @@ describe("anonymous telemetry preferences", () => {
     });
   });
 
-  async function assertRuntimePayload(runtime: "desktop" | "cli" | "daemon"): Promise<void> {
+  async function assertRuntimePayload(runtime: "desktop" | "cli" | "daemon", options: { flush?: boolean } = {}): Promise<void> {
     const env = setupTempEnv(`mcpx-telemetry-collector-${runtime}-`);
     cleanups.push(env.restore);
 
@@ -188,7 +188,7 @@ describe("anonymous telemetry preferences", () => {
         launchMode: "status"
       }
     });
-    await flushTelemetry(1_000);
+    if (options.flush !== false) await flushTelemetry(1_000);
     await new Promise((resolve) => setTimeout(resolve, 10));
     await shutdownTelemetry();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -219,5 +219,9 @@ describe("anonymous telemetry preferences", () => {
 
   it("sends only the documented personless daemon payload to a local collector", async () => {
     await assertRuntimePayload("daemon");
+  });
+
+  it("drains queued events on a normal shutdown without an explicit flush", async () => {
+    await assertRuntimePayload("cli", { flush: false });
   });
 });
