@@ -1,0 +1,21 @@
+{
+  "name": "mcpx-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "bun@1.4.0",
+  "scripts": {
+    "prepare": "bun scripts/install-git-hooks.mjs",
+    "hooks:install": "bun scripts/install-git-hooks.mjs",
+    "lint": "biome lint . --diagnostic-level=error",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "build": "bun run --cwd cli build && bun run --cwd app build",
+    "test": "bun run --cwd cli test && bun run --cwd app test",
+    "test:cli": "bun run --cwd cli test",
+    "test:app": "bun run --cwd app test",
+    "typecheck": "bun run --cwd app typecheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10"
+  }
+}
