@@ -4,8 +4,8 @@
   "private": true,
   "packageManager": "bun@1.4.0",
   "scripts": {
-    "prepare": "bun scripts/install-git-hooks.mjs",
-    "hooks:install": "bun scripts/install-git-hooks.mjs",
+    "prepare": "bun scripts/install-git-hooks.ts",
+    "hooks:install": "bun scripts/install-git-hooks.ts",
     "lint": "biome lint . --diagnostic-level=error",
     "format": "biome format --write .",
     "check": "biome check .",

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Enables the shared Git hooks in .githooks for this clone.
 //
 // Git only reads hooks from core.hooksPath. Run `bun run hooks:install` once

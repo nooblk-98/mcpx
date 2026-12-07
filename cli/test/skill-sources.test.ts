@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { setupTempEnv } from "./helpers.js";
-import { parseSkillsShLeaderboard, parseSkillSiteSource, isPrivateAddress, assertSafeFetchUrl, fetchLimitedForTests } from "../src/core/skill-sites.js";
+import { parseSkillsShLeaderboard, parseSkillSiteSource, isPrivateAddress, assertSafeFetchUrl, resolveSafeFetchUrl, createPinnedLookup, fetchLimitedForTests } from "../src/core/skill-sites.js";
 import { installSkillFromSource, updateSkillIfChanged } from "../src/core/skills.js";
 import { getSkillAutoUpdateStatus, runSkillAutoUpdate, setSkillAutoUpdate } from "../src/core/skill-updater.js";
 
@@ -75,25 +75,66 @@ describe("skill site fetch policy (SSRF)", () => {
     await expect(assertSafeFetchUrl("https://example.com/index.json", publicLookup)).resolves.toBeInstanceOf(URL);
   });
 
+  it("returns the validated addresses for connection pinning", async () => {
+    const target = await resolveSafeFetchUrl("https://example.com/index.json", publicLookup);
+    expect(target.addresses).toEqual([{ address: "93.184.216.34", family: 4 }]);
+  });
+
   it("re-validates every redirect target instead of following it blindly", async () => {
-    const originalFetch = globalThis.fetch;
     const requested: string[] = [];
-    try {
-      globalThis.fetch = (async (input: string | URL | Request) => {
-        const url = String(input);
-        requested.push(url);
-        if (url === "https://example.com/index.json") {
-          return new Response(null, { status: 302, headers: { location: "https://internal.example/secret" } });
-        }
-        return new Response("leak", { status: 200 });
-      }) as typeof fetch;
-      const lookup = async (host: string) => host === "internal.example"
-        ? [{ address: "127.0.0.1", family: 4 }]
-        : [{ address: "93.184.216.34", family: 4 }];
-      await expect(fetchLimitedForTests("https://example.com/index.json", 1024, lookup)).rejects.toThrow(/private or reserved/);
-      expect(requested).toEqual(["https://example.com/index.json"]);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const transport = async (target: { url: URL; addresses: Array<{ address: string; family: number }> }) => {
+      requested.push(target.url.href);
+      return {
+        status: 302,
+        headers: { location: "https://internal.example/secret" },
+        body: (async function* () { /* no body */ })(),
+        destroy: () => undefined
+      };
+    };
+    const lookup = async (host: string) => host === "internal.example"
+      ? [{ address: "127.0.0.1", family: 4 }]
+      : [{ address: "93.184.216.34", family: 4 }];
+    await expect(fetchLimitedForTests("https://example.com/index.json", 1024, lookup, transport)).rejects.toThrow(/private or reserved/);
+    expect(requested).toEqual(["https://example.com/index.json"]);
+  });
+
+  it("pins the validated public address so a rebinding resolver cannot redirect the connection", async () => {
+    let resolutionCalls = 0;
+    const rebindingLookup = async () => {
+      resolutionCalls += 1;
+      // Validation sees a public address; a second lookup would return loopback.
+      return resolutionCalls === 1
+        ? [{ address: "93.184.216.34", family: 4 }]
+        : [{ address: "127.0.0.1", family: 4 }];
+    };
+    const connected: string[] = [];
+    const transport = async (target: { url: URL; addresses: Array<{ address: string; family: number }> }) => {
+      // Mirror httpsTransport: the connection resolves through the pinned
+      // addresses, never through DNS again.
+      const pinned = createPinnedLookup(target.addresses);
+      await new Promise<void>((resolve, reject) => {
+        pinned(target.url.hostname, { all: true }, (error, addresses) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          const list = Array.isArray(addresses) ? addresses : [];
+          connected.push(...list.map((entry) => entry.address));
+          resolve();
+        });
+      });
+      return {
+        status: 200,
+        headers: {},
+        body: (async function* () { yield Buffer.from("ok"); })(),
+        destroy: () => undefined
+      };
+    };
+
+    const result = await fetchLimitedForTests("https://evil.example/index.json", 1024, rebindingLookup, transport);
+    expect(result.status).toBe(200);
+    expect(result.body.toString()).toBe("ok");
+    expect(connected).toEqual(["93.184.216.34"]);
+    expect(resolutionCalls).toBe(1);
   });
 });

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { setupTempEnv } from "./helpers.js";
-import { getSkillPackagesRoot } from "../src/core/paths.js";
-import { getSkill, installSkillFromSource, rollbackSkill, setSkillInstallFailureForTests } from "../src/core/skills.js";
+import { getSkillPackagesRoot, getSkillStatePath } from "../src/core/paths.js";
+import { getSkill, installSkillFromSource, pinSkill, rollbackSkill, setSkillInstallFailureForTests } from "../src/core/skills.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -64,4 +64,28 @@ describe("skill install transaction", () => {
     const rolled = rollbackSkill("review");
     expect(rolled.content).toContain("version one");
   });
+});
+
+it("keeps the previous state file parseable when an atomic write fails", async () => {
+  const env = setupTempEnv("mcpx-skill-state-atomic-");
+  cleanups.push(env.restore);
+  const source = path.join(env.root, "review");
+  writeSkill(source, "version one");
+  await installSkillFromSource(source);
+
+  const statePath = getSkillStatePath();
+  const before = fs.readFileSync(statePath, "utf8");
+  const originalRename = fs.renameSync;
+  (fs as unknown as { renameSync: typeof originalRename }).renameSync = () => {
+    throw new Error("injected state rename failure");
+  };
+  try {
+    expect(() => pinSkill("review")).toThrow("injected state rename failure");
+  } finally {
+    (fs as unknown as { renameSync: typeof originalRename }).renameSync = originalRename;
+  }
+
+  expect(JSON.parse(fs.readFileSync(statePath, "utf8"))).toEqual(JSON.parse(before));
+  const leftovers = fs.readdirSync(path.dirname(statePath)).filter((name) => name.includes(".tmp-"));
+  expect(leftovers).toEqual([]);
 });

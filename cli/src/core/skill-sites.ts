@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
+import https from "node:https";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import net from "node:net";
 import path from "node:path";
 
@@ -78,12 +80,19 @@ export function isPrivateAddress(address: string): boolean {
   return true; // Hostnames and malformed values are never treated as public.
 }
 
+export interface SafeFetchTarget {
+  url: URL;
+  /** Every address the resolver returned for this hop; all are public. */
+  addresses: Array<{ address: string; family: number }>;
+}
+
 /**
  * Enforces the download policy: HTTPS only, no credentials, and no host that
- * resolves to a non-public address. `lookup` is injectable so tests never
- * touch the network.
+ * resolves to a non-public address. Returns the validated addresses so the
+ * caller can pin them to the actual connection. `lookup` is injectable so
+ * tests never touch the network.
  */
-export async function assertSafeFetchUrl(raw: string | URL, lookup: DnsLookup = defaultLookup): Promise<URL> {
+export async function resolveSafeFetchUrl(raw: string | URL, lookup: DnsLookup = defaultLookup): Promise<SafeFetchTarget> {
   const url = raw instanceof URL ? new URL(raw.toString()) : new URL(raw);
   if (url.protocol !== "https:") throw new Error(`Refusing to fetch non-HTTPS URL: ${url.href}`);
   if (url.username || url.password) throw new Error(`Refusing to fetch a URL with credentials: ${url.href}`);
@@ -105,36 +114,112 @@ export async function assertSafeFetchUrl(raw: string | URL, lookup: DnsLookup = 
       throw new Error(`Refusing to fetch ${url.hostname}: it resolves to a private or reserved address.`);
     }
   }
-  return url;
+  return { url, addresses: records.map(({ address, family }) => ({ address, family })) };
 }
 
-async function fetchLimited(rawUrl: string, limit: number, accept = "*/*", lookup: DnsLookup = defaultLookup): Promise<{ status: number; body: Buffer }> {
+/** Same policy check, returning only the URL (kept for callers and tests). */
+export async function assertSafeFetchUrl(raw: string | URL, lookup: DnsLookup = defaultLookup): Promise<URL> {
+  return (await resolveSafeFetchUrl(raw, lookup)).url;
+}
+
+type PinnedLookupCallback = (error: NodeJS.ErrnoException | null, address?: string | Array<{ address: string; family: number }>, family?: number) => void;
+
+/**
+ * A DNS lookup that never resolves: it returns the addresses already
+ * validated for this hop, so a rebinding resolver cannot swap in a private
+ * address between validation and connection. TLS still verifies the hostname
+ * because the request sets `servername` separately.
+ */
+export function createPinnedLookup(addresses: Array<{ address: string; family: number }>): (hostname: string, options: { all?: boolean } | undefined, callback: PinnedLookupCallback) => void {
+  const pinned = addresses.map(({ address, family }) => ({ address, family }));
+  return (_hostname, options, callback) => {
+    if (options?.all) {
+      callback(null, pinned);
+      return;
+    }
+    const first = pinned[0];
+    if (!first) {
+      callback(Object.assign(new Error("No validated address to connect to"), { code: "ENOTFOUND" }));
+      return;
+    }
+    callback(null, first.address, first.family);
+  };
+}
+
+interface FetchResponse {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: AsyncIterable<Uint8Array>;
+  destroy: () => void;
+}
+
+type FetchTransport = (target: SafeFetchTarget, headers: Record<string, string>, signal: AbortSignal) => Promise<FetchResponse>;
+
+/** HTTPS request whose connection uses the pinned, pre-validated addresses. */
+const httpsTransport: FetchTransport = (target, headers, signal) => {
+  const { url, addresses } = target;
+  return new Promise<FetchResponse>((resolve, reject) => {
+    const request = https.request({
+      protocol: "https:",
+      hostname: url.hostname,
+      port: url.port || 443,
+      path: `${url.pathname}${url.search}`,
+      method: "GET",
+      headers,
+      // SNI/certificate hostname stays the URL host even though the socket
+      // connects to a validated IP.
+      servername: url.hostname.replace(/^\[|\]$/g, ""),
+      lookup: createPinnedLookup(addresses) as unknown as import("node:https").RequestOptions["lookup"],
+      signal
+    }, (response: IncomingMessage) => {
+      resolve({
+        status: response.statusCode ?? 0,
+        headers: response.headers,
+        body: response,
+        destroy: () => response.destroy()
+      });
+    });
+    request.on("error", reject);
+    request.end();
+  });
+};
+
+function headerValue(headers: IncomingHttpHeaders, name: string): string | undefined {
+  const value = headers[name.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+async function fetchLimited(rawUrl: string, limit: number, accept = "*/*", lookup: DnsLookup = defaultLookup, transport: FetchTransport = httpsTransport): Promise<{ status: number; body: Buffer }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    let current = await assertSafeFetchUrl(rawUrl, lookup);
+    let current = await resolveSafeFetchUrl(rawUrl, lookup);
     for (let redirects = 0; ; redirects += 1) {
       if (redirects > MAX_REDIRECTS) throw new Error(`Too many redirects loading ${rawUrl}`);
-      // Redirects are followed by hand so every hop is re-validated instead of
-      // letting the fetch implementation chase an index entry into a private host.
-      const response = await fetch(current.toString(), { signal: controller.signal, headers: { accept, "user-agent": "mcpx" }, redirect: "manual" });
+      // Each hop is resolved, validated and then pinned to its own connection;
+      // a rebinding resolver cannot supply a different private address later.
+      const response = await transport(current, { accept, "user-agent": "mcpx" }, controller.signal);
       if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        try { await response.body?.cancel(); } catch { /* best effort */ }
-        if (!location) throw new Error(`Redirect from ${current.href} had no location`);
-        current = await assertSafeFetchUrl(new URL(location, current), lookup);
+        const location = headerValue(response.headers, "location");
+        response.destroy();
+        if (!location) throw new Error(`Redirect from ${current.url.href} had no location`);
+        current = await resolveSafeFetchUrl(new URL(location, current.url), lookup);
         continue;
       }
-      const declared = Number(response.headers.get("content-length") ?? "0");
-      if (declared > limit) throw new Error(`${current.href} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
+      const declared = Number(headerValue(response.headers, "content-length") ?? "0");
+      if (declared > limit) {
+        response.destroy();
+        throw new Error(`${current.url.href} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
+      }
       const chunks: Buffer[] = [];
       let total = 0;
-      if (response.body) {
-        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-          total += chunk.byteLength;
-          if (total > limit) throw new Error(`${current.href} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
-          chunks.push(Buffer.from(chunk));
+      for await (const chunk of response.body) {
+        total += chunk.byteLength;
+        if (total > limit) {
+          response.destroy();
+          throw new Error(`${current.url.href} is larger than ${Math.round(limit / 1024 / 1024)} MB`);
         }
+        chunks.push(Buffer.from(chunk));
       }
       return { status: response.status, body: Buffer.concat(chunks) };
     }
@@ -147,11 +232,12 @@ async function fetchLimited(rawUrl: string, limit: number, accept = "*/*", looku
 }
 
 /** Test seam: exercises the production fetch/redirect policy without DNS access. */
-export function fetchLimitedForTests(url: string, limit: number, lookup: DnsLookup): Promise<{ status: number; body: Buffer }> {
-  return fetchLimited(url, limit, "*/*", lookup);
+export function fetchLimitedForTests(url: string, limit: number, lookup: DnsLookup, transport?: FetchTransport): Promise<{ status: number; body: Buffer }> {
+  return fetchLimited(url, limit, "*/*", lookup, transport);
 }
 
-function listingKind(source: string): SkillsShListing["kind"] {  return /^[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*$/i.test(source) ? "github" : "site";
+function listingKind(source: string): SkillsShListing["kind"] {
+  return /^[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*$/i.test(source) ? "github" : "site";
 }
 
 function toListings(items: Array<{ source?: unknown; skillId?: unknown; skill_id?: unknown; name?: unknown; installs?: unknown }>): SkillsShListing[] {

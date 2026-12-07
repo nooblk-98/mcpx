@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { defaultConfig, saveConfig } from "../src/core/config.js";
 import { stopDaemonAsync } from "../src/core/daemon.js";
 import { getControlEndpoint, getServiceDir, getServiceLogPath } from "../src/core/paths.js";
-import { LAUNCHD_LABEL } from "../src/service/constants.js";
+import { LAUNCHD_LABEL, LEGACY_LAUNCHD_LABEL } from "../src/service/constants.js";
 import {
   renderLaunchdPlist,
   renderSystemdUnit,
@@ -353,6 +353,50 @@ describe("service managers (injected runner)", () => {
     expect(result.ok).toBe(false);
     expect(result.message).toContain("launchctl bootstrap gui/501");
     expect(result.message).toContain("exited 5");
+  });
+
+  it("launchd: aborts migration and keeps the legacy plist when the old job stays loaded", () => {
+    const legacyTarget = `gui/501/${LEGACY_LAUNCHD_LABEL}`;
+    const fake = fakeRunner((_c, args) => {
+      if (args[0] === "bootout" && args[1] === legacyTarget) return 1;
+      if (args[0] === "print" && args[1] === legacyTarget) return 0;
+      return 0;
+    });
+    const ctx = context("darwin", fake);
+    const manager = createLaunchdManager(ctx);
+    const legacyPath = path.join(ctx.homeDir, "Library", "LaunchAgents", `${LEGACY_LAUNCHD_LABEL}.plist`);
+    fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+    fs.writeFileSync(legacyPath, "legacy");
+
+    const result = manager.install(program, { start: true });
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("Could not unload the previous mcpx service");
+    expect(result.message).toContain("did not install");
+    expect(fs.existsSync(legacyPath)).toBe(true);
+    expect(fs.existsSync(manager.definitionPath)).toBe(false);
+    expect(fake.calls).toContain(`launchctl bootout ${legacyTarget}`);
+    expect(fake.calls).toContain(`launchctl print ${legacyTarget}`);
+    expect(fake.calls.some((call) => call.startsWith(`launchctl bootstrap gui/501`))).toBe(false);
+  });
+
+  it("launchd: removes a legacy job that is no longer loaded and installs the new label", () => {
+    const legacyTarget = `gui/501/${LEGACY_LAUNCHD_LABEL}`;
+    const fake = fakeRunner((_c, args) => {
+      if (args[0] === "print" && args[1] === legacyTarget) return 113;
+      return 0;
+    });
+    const ctx = context("darwin", fake);
+    const manager = createLaunchdManager(ctx);
+    const legacyPath = path.join(ctx.homeDir, "Library", "LaunchAgents", `${LEGACY_LAUNCHD_LABEL}.plist`);
+    fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+    fs.writeFileSync(legacyPath, "legacy");
+
+    const result = manager.install(program, { start: true });
+
+    expect(result.ok).toBe(true);
+    expect(fs.existsSync(legacyPath)).toBe(false);
+    expect(manager.isInstalled()).toBe(true);
   });
 
   it("systemd: daemon-reload, enable --now, start/stop, disable --now", () => {

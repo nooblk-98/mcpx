@@ -12,7 +12,7 @@ import YAML from "yaml";
 import { parseAgentSkill, agentSkillNameSchema, validateAgentSkillDirectory } from "./agent-skills.js";
 import { downloadSiteSkill, parseSkillSiteSource } from "./skill-sites.js";
 import { sparseCheckoutGithubSkill } from "./skill-git.js";
-import { removeTree } from "../util/fs.js";
+import { removeTree, writeJsonAtomic } from "../util/fs.js";
 
 const skillStateSchema = z.record(z.string(), z.object({ source: z.string(), skillName: z.string().optional(), pinned: z.boolean().default(false), previousPath: z.string().optional() }));
 type SkillState = z.infer<typeof skillStateSchema>;
@@ -24,8 +24,8 @@ function readSkillState(): SkillState {
 }
 
 function writeSkillState(state: SkillState): void {
-  ensureDir(path.dirname(getSkillStatePath()));
-  fs.writeFileSync(getSkillStatePath(), JSON.stringify(state, null, 2) + "\n", "utf8");
+  // Atomic write: a partial write must never replace the last good state.
+  writeJsonAtomic(getSkillStatePath(), state);
 }
 
 export function validateSkillPackage(root: string): void {
