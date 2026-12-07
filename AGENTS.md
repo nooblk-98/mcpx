@@ -66,8 +66,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 `mcpx` is an HTTP-first Model Context Protocol (MCP) gateway and cross-client installer. This is a monorepo with two primary packages:
 
-- **`cli/`** — The `mcpx` CLI and core library (`@kwonye/mcpx`).
-- **`app/`** — The macOS desktop app (Electron + React).
+- **`cli/`** — The `mcpx` CLI and core library (`@nooblk-98/mcpx`).
+- **`app/`** — The cross-platform desktop app (Electron + React).
 
 ## Monorepo Structure
 
@@ -87,8 +87,8 @@ cli/                    # CLI package
 app/                    # Desktop app
   src/main/             # Electron main process (Tray, IPC, Window management)
   src/preload/          # Context bridge (exposes mcpx API to renderer)
-  src/renderer/         # React UI (Dashboard, Plugins Tab, Skills Tab, Settings)
-  src/renderer/components/PluginsTab.tsx  # Standards-only Library backed by SkillsTab
+  src/renderer/         # React UI (servers, projects, add-ons, clients, settings)
+  src/renderer/views/   # Dashboard views: servers, projects, addons, clients, settings
   src/shared/           # Shared types and IPC channel constants
   test/                 # Unit/Component tests (Vitest + RTL)
   e2e/                  # E2E tests (Playwright)
@@ -108,7 +108,13 @@ The desktop app is tightly integrated with the CLI's core logic. It does not use
 
 ### Prerequisites
 - Bun >= 1.4.0 (https://bun.sh)
-- macOS (required for desktop app features)
+- Node.js >= 20 to run the built CLI
+- Git
+
+The desktop app builds on macOS, Windows and Linux. The side-by-side install
+helpers (`bun run desktop-install*`) and the `/Applications` verification steps
+below are macOS-only; on Windows and Linux use `bun run dev` for iteration and
+`bun run build` to produce a bundled app.
 
 Note: the tray/app icon generation scripts (`generate-status-icons.js`, `generate-app-icons.sh`) have been removed. The committed PNGs in `app/resources/` and `app/build/icons/` are the source of truth.
 
@@ -133,9 +139,15 @@ bun run e2e             # Run Playwright E2E tests
 
 ### Testing & Verifying Changes
 
-All UI verification must be done on the installed app, not the dev server. The dev server (`bun run dev`) serves content from `ELECTRON_RENDERER_URL` which differs from the bundled app.
+Verify release-relevant UI on a bundled build, not only the dev server. The dev
+server (`bun run dev`) serves content from `ELECTRON_RENDERER_URL`, which can
+differ from the packaged app.
 
-**Step-by-step:**
+**macOS: build and install a side-by-side app**
+
+The steps below use the macOS install helper. On Windows and Linux, run
+`bun run build` and launch the app from `app/dist/`, or use `bun run dev` for
+faster iteration.
 
 1. Kill existing instances:
    ```bash
@@ -163,10 +175,19 @@ All UI verification must be done on the installed app, not the dev server. The d
 5. After making code changes, repeat step 2 to rebuild and verify.
 
 **For automated inspection with agent-browser:**
+
+On macOS:
 ```bash
 cd app
 bash scripts/desktop-install.sh --flavor dev --dev --remote-debugging-port 9222
 ```
+
+On Windows and Linux:
+```bash
+cd app
+bun run dev:inspect
+```
+
 Then use `agent-browser --cdp 9222 ...` commands as described below.
 
 ## Development Mandates & Conventions
@@ -182,6 +203,8 @@ These rules are foundational for any agent working on this project:
   - New logic in `cli/src/core/` must have tests in `cli/test/`.
   - UI components in `app/` should have tests in `app/test/components/`.
   - Significant user flows should be covered by Playwright in `app/e2e/`.
+- **Linting and formatting:** Biome is the only linter/formatter. Run `bun run lint` (errors only), `bun run check` (lint + format check), or `bun run format` (write changes) from the repository root.
+- **Workspace commands:** From the root, `bun run test` runs both packages, `bun run build` builds the CLI before the app, and `bun run typecheck` runs the desktop typecheck.
 - **Secrets Management:** Never log or expose secrets. Use the `SecretsManager` class which manages an encrypted file store (AES-256-GCM).
 - **State:** Core state (servers, auth) is persisted in `~/.config/mcpx/config.json`.
 
@@ -226,11 +249,14 @@ The app has 2 CDP tabs: the dashboard (main window) and the popover (menubar tra
 
 ## Git Hooks
 
-The repo ships a pre-push hook at `.githooks/pre-push` that runs CLI + desktop app build and tests before allowing pushes to `main`. Enable it:
+The repo ships a pre-push hook at `.githooks/pre-push` that runs CLI + desktop app build and tests before allowing pushes to `main`. Enable it from the repository root:
 
 ```bash
-git config core.hooksPath .githooks
+bun run hooks:install
 ```
+
+`bun install` at the root also enables the hooks through the `prepare` script.
+Running the command again is harmless.
 
 Checks performed:
 - `cd cli && bun run build` — TypeScript compilation + bundling
@@ -251,8 +277,8 @@ source-map retention is unchanged.
 
 ## CI/CD & Versioning
 
-The project uses a **single monotonic version stream** across both components. Versions are computed and synchronized **at release time by CI** (release-coordinator takes max of cli/app/tag/npm + bumps patch); repo versions may drift between releases.
+The project uses a **single monotonic version stream** across both components. Versions are computed and synchronized **at release time by CI** (release-coordinator takes the max of the cli/app manifests and existing tags, then bumps patch). It never reads versions from another publisher's npm registry, and repo versions may drift between releases.
 
 - **CLI Release:** Triggered by `cli/**` changes. Builds, tests, packs a tarball.
 - **Desktop Release:** Triggered by `app/**` or `cli/**` changes. Builds signed/notarized macOS artifacts plus Linux/Windows builds.
-- **Publish Phase:** Runs only after ALL included builds succeed. Commits the version bump, creates+pushes the git tag, and publishes to npm via the pre-built tarball. This prevents orphaned tags if a desktop build fails after CLI publish.
+- **Publish Phase:** Runs only after ALL included builds succeed. Commits the version bump, creates and pushes the git tag, and creates the GitHub Release. npm publishing is a separate opt-in job (`PUBLISH_NPM=true`) so OIDC provenance is not exposed to build jobs. This prevents orphaned tags if a desktop build fails after CLI publish.
