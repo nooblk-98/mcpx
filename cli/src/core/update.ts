@@ -9,6 +9,30 @@ export interface UpdateStatus {
   latestVersion: string | null;
   updateAvailable: boolean;
   error?: string;
+  /** Self-update is intentionally off unless a fork-owned package is configured. */
+  disabled?: boolean;
+  /** Human-readable explanation for `disabled`. */
+  notice?: string;
+}
+
+/** This fork's repository. CLI/daemon self-update must never read another publisher. */
+export const UPDATE_REPO = "nooblk-98/mcpx";
+export const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
+export const UPDATE_PACKAGE_ENV = "MCPX_UPDATE_NPM_PACKAGE";
+
+/**
+ * npm package this fork may self-update from.
+ *
+ * The fork publishes desktop/CLI releases on GitHub, not npm, so staging is
+ * disabled by default. An operator can opt in with MCPX_UPDATE_NPM_PACKAGE,
+ * but only a fork-owned scope is accepted; the upstream package must never be
+ * downloaded or executed by this fork.
+ */
+export function getUpdatePackageName(): string | null {
+  const configured = process.env[UPDATE_PACKAGE_ENV]?.trim();
+  if (!configured) return null;
+  if (!configured.startsWith("@nooblk-98/") && !configured.startsWith("@nooblk98/")) return null;
+  return configured;
 }
 
 export interface StagedUpdateInfo {
@@ -32,8 +56,19 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export async function checkForUpdates(): Promise<UpdateStatus> {
+  const packageName = getUpdatePackageName();
+  if (!packageName) {
+    return {
+      currentVersion: APP_VERSION,
+      latestVersion: null,
+      updateAvailable: false,
+      disabled: true,
+      notice: `CLI self-update is disabled in this fork so it never installs another publisher's package. Download releases from ${RELEASES_URL}.`
+    };
+  }
+
   try {
-    const output = execFileSync("npm", ["view", "@kwonye/mcpx", "version"], {
+    const output = execFileSync("npm", ["view", packageName, "version"], {
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"]
     }).trim();
