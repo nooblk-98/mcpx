@@ -191,7 +191,7 @@ export function loadTelemetryPreferences(): TelemetryPreferences {
 }
 
 function providerConfigured(): boolean {
-  return Boolean(process.env.MCPX_POSTHOG_PROJECT_TOKEN || process.env.POSTHOG_PROJECT_TOKEN);
+  return Boolean(getPostHogToken());
 }
 
 function errorProviderConfigured(): boolean {
@@ -283,27 +283,34 @@ export function markTelemetryMilestone(milestone: z.infer<typeof milestoneSchema
 }
 
 function getPostHogToken(): string | undefined {
-  return process.env.MCPX_POSTHOG_PROJECT_TOKEN || process.env.POSTHOG_PROJECT_TOKEN;
+  return process.env.MCPX_POSTHOG_PROJECT_TOKEN || process.env.POSTHOG_PROJECT_TOKEN || process.env.POSTHOG_API_KEY;
 }
 
 function getPostHogHost(): string {
   return process.env.MCPX_POSTHOG_HOST || process.env.POSTHOG_HOST || "https://eu.i.posthog.com";
 }
 
-export function initializeTelemetry(runtime: TelemetryRuntime, metadata: TelemetryRuntimeMetadata): TelemetryStatus {
-  telemetryMetadata = metadata;
-  const status = getTelemetryStatus();
-  if (!status.usageActive || !status.installationId || posthog) {
-    return status;
-  }
+function posthogAllowed(preferences: TelemetryPreferences): boolean {
+  if (isTelemetryEnvironmentDisabled()) return false;
+  if (preferences.noticeAcknowledgedVersion < TELEMETRY_NOTICE_VERSION) return false;
+  if (!preferences.installationId || !getPostHogToken()) return false;
+  return preferences.usageAnalyticsEnabled || preferences.errorReportingEnabled;
+}
 
+/**
+ * The one PostHog client for this process. Both the typed telemetry events and
+ * the older `analytics.ts` facade (commands/servers.ts, commands/auth.ts) go
+ * through here, so there is a single host, key and installation ID.
+ */
+export function ensurePostHogClient(runtime: TelemetryRuntime = "cli"): PostHog | null {
+  if (posthog) return posthog;
+  const preferences = loadTelemetryPreferences();
+  if (!posthogAllowed(preferences) || !preferences.installationId) return null;
   const token = getPostHogToken();
-  if (!token) {
-    return status;
-  }
+  if (!token) return null;
 
   try {
-    posthogDistinctId = status.installationId;
+    posthogDistinctId = preferences.installationId;
     posthog = new PostHog(token, {
       host: getPostHogHost(),
       disableGeoip: true,
@@ -319,6 +326,46 @@ export function initializeTelemetry(runtime: TelemetryRuntime, metadata: Telemet
     posthog = null;
     posthogDistinctId = null;
   }
+  return posthog;
+}
+
+/** Unstructured usage event from the legacy analytics facade; opt-out is re-checked. */
+export function captureAnalyticsEvent(event: string, properties?: Record<string, unknown>): void {
+  try {
+    const preferences = loadTelemetryPreferences();
+    if (!preferences.usageAnalyticsEnabled || !posthogAllowed(preferences)) return;
+    const client = ensurePostHogClient("cli");
+    if (!client || !posthogDistinctId) return;
+    client.capture({
+      distinctId: posthogDistinctId,
+      event,
+      properties: { ...properties, $process_person_profile: false, $ip: 0 }
+    });
+  } catch {
+    // Diagnostics must never affect the operation being reported.
+  }
+}
+
+/** Unstructured exception from the legacy analytics facade; opt-out is re-checked. */
+export function captureAnalyticsException(error: unknown, properties?: Record<string, unknown>): void {
+  try {
+    const preferences = loadTelemetryPreferences();
+    if (!preferences.errorReportingEnabled || !posthogAllowed(preferences)) return;
+    const client = ensurePostHogClient("cli");
+    if (!client || !posthogDistinctId) return;
+    client.captureException(error, posthogDistinctId, { ...properties, $process_person_profile: false, $ip: 0 });
+  } catch {
+    // Diagnostics must never affect the operation being reported.
+  }
+}
+
+export function initializeTelemetry(runtime: TelemetryRuntime, metadata: TelemetryRuntimeMetadata): TelemetryStatus {
+  telemetryMetadata = metadata;
+  const status = getTelemetryStatus();
+  if (!status.usageActive || !status.installationId) {
+    return status;
+  }
+  ensurePostHogClient(runtime);
   return status;
 }
 
