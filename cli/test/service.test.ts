@@ -64,7 +64,7 @@ describe("service definitions (pure)", () => {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>io.github.kwonye.mcpx.gateway</string>
+  <string>io.github.nooblk98.mcpx.gateway</string>
   <key>ProgramArguments</key>
   <array>
     <string>/Applications/mcpx Desktop.app/Contents/MacOS/mcpx</string>

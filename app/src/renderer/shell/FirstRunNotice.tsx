@@ -51,7 +51,7 @@ export function FirstRunNotice() {
             <p id="first-run-title" className="first-run__title">Help improve mcpx</p>
             <p className="first-run__body">
               Send anonymous usage counts and crash reports. Never server names, prompts, URLs, paths or secrets.{" "}
-              <a href="https://github.com/kwonye/mcpx/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a>
+              <a href="https://github.com/nooblk-98/mcpx/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a>
             </p>
           </div>
           {!choosing && (

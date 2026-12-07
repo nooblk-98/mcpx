@@ -1,7 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 import type { DesktopPlatform } from "./types";
 
-export const PROJECT_URL = "https://github.com/kwonye/mcpx";
+export const PROJECT_URL = "https://github.com/nooblk-98/mcpx";
 
 export interface AppMenuActions {
   openSettings: () => void;

@@ -86,8 +86,8 @@ function saveStore(store: Store): void {
 function normalizeUrl(value: string): string {
   const trimmed = value.trim();
   const url = new URL(trimmed);
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("Library sources must be http(s) URLs");
+  if (url.protocol !== "https:") {
+    throw new Error("Library sources must be HTTPS URLs");
   }
   // GitHub blob links → raw content.
   const blob = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/.exec(url.toString());

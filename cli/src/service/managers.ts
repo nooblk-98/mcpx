@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getLogDir, getServiceDir, getServiceLogPath, homeDir } from "../core/paths.js";
-import { LAUNCHD_LABEL, SYSTEMD_UNIT_NAME, WINDOWS_TASK_PREFIX, XDG_AUTOSTART_FILE } from "./constants.js";
+import { LAUNCHD_LABEL, LEGACY_LAUNCHD_LABEL, SYSTEMD_UNIT_NAME, WINDOWS_TASK_PREFIX, XDG_AUTOSTART_FILE } from "./constants.js";
 import {
   encodeUtf16LeWithBom,
   renderLaunchdPlist,
@@ -114,9 +114,17 @@ function failure(log: CommandLog, what: string): ManagerOpResult {
 
 export function createLaunchdManager(ctx: ServiceContext): ServiceManager {
   const definitionPath = path.join(ctx.homeDir, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+  const legacyDefinitionPath = path.join(ctx.homeDir, "Library", "LaunchAgents", `${LEGACY_LAUNCHD_LABEL}.plist`);
   const domain = `gui/${ctx.uid ?? 0}`;
   const target = `${domain}/${LAUNCHD_LABEL}`;
   const isLoaded = () => ctx.runner("launchctl", ["print", target]).code === 0;
+
+  /** Upgrade path: stop and remove the pre-fork LaunchAgent so only one gateway runs. */
+  const removeLegacy = () => {
+    if (!fs.existsSync(legacyDefinitionPath)) return;
+    ctx.runner("launchctl", ["bootout", `${domain}/${LEGACY_LAUNCHD_LABEL}`]);
+    removeFile(legacyDefinitionPath);
+  };
 
   return {
     kind: "launchd",
@@ -127,6 +135,7 @@ export function createLaunchdManager(ctx: ServiceContext): ServiceManager {
     isLoaded,
     install(program, options) {
       const log = new CommandLog(ctx.runner);
+      removeLegacy();
       fs.mkdirSync(getLogDir(), { recursive: true });
       writeFileAtomic(definitionPath, renderLaunchdPlist({
         label: LAUNCHD_LABEL,
@@ -146,6 +155,7 @@ export function createLaunchdManager(ctx: ServiceContext): ServiceManager {
       const log = new CommandLog(ctx.runner);
       log.run("launchctl", ["bootout", target]);
       removeFile(definitionPath);
+      removeLegacy();
       return log.result(true, `Removed ${LAUNCHD_LABEL}.`);
     },
     start() {

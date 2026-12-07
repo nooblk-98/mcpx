@@ -39,14 +39,14 @@ cd "$APP_DIR"
 case "$FLAVOR" in
   production)
     APP_PRODUCT_NAME="mcpx"
-    APP_ID="io.github.kwonye.mcpx"
+    APP_ID="io.github.nooblk98.mcpx"
     APP_EXECUTABLE_NAME="mcpx"
     APP_ICON_PATH=""
     BUILD_DEBUG="0"
     ;;
   dev)
     APP_PRODUCT_NAME="mcpx-dev"
-    APP_ID="io.github.kwonye.mcpx.dev"
+    APP_ID="io.github.nooblk98.mcpx.dev"
     APP_EXECUTABLE_NAME="mcpx-dev"
     APP_ICON_PATH="build/icons/mcpx-dev.icns"
     BUILD_DEBUG="1"

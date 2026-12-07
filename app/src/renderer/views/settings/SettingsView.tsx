@@ -283,7 +283,7 @@ function PrivacySection({ telemetry }: { telemetry: QueryState<TelemetryStatus> 
   return (
     <Section
       title="Privacy & diagnostics"
-      description={<>Never includes server names, prompts, URLs, file paths or secrets. <a href="https://github.com/kwonye/mcpx/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a></>}
+      description={<>Never includes server names, prompts, URLs, file paths or secrets. <a href="https://github.com/nooblk-98/mcpx/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a></>}
     >
       {status ? (
         <>

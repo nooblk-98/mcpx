@@ -1,7 +1,9 @@
 // Shared identifiers for the OS service and daemon process contract.
 
 /** Consistent with the desktop app's bundle id (app/package.json build.appId). */
-export const LAUNCHD_LABEL = "io.github.kwonye.mcpx.gateway";
+export const LAUNCHD_LABEL = "io.github.nooblk98.mcpx.gateway";
+/** Pre-fork label still unloaded when installing, so an upgrade does not run two gateways. */
+export const LEGACY_LAUNCHD_LABEL = "io.github.kwonye.mcpx.gateway";
 export const SYSTEMD_UNIT_NAME = "mcpx.service";
 export const XDG_AUTOSTART_FILE = "mcpx-gateway.desktop";
 export const WINDOWS_TASK_PREFIX = "mcpx-gateway";
