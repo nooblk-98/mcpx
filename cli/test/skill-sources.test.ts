@@ -52,11 +52,51 @@ describe("skill site fetch policy (SSRF)", () => {
   const privateLookup = async () => [{ address: "10.1.2.3", family: 4 }];
 
   it("classifies loopback, private, link-local and reserved addresses", () => {
-    for (const ip of ["127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "192.0.2.1", "198.18.0.1", "224.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) {
+    for (const ip of [
+      "127.0.0.1",
+      "10.0.0.1",
+      "172.16.0.1",
+      "192.168.1.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "192.0.2.1",
+      "198.18.0.1",
+      "224.0.0.1",
+      "::1",
+      "::",
+      "fd00::1",
+      "fe80::1",
+      "ff02::1",
+      "::ffff:127.0.0.1",
+      "::ffff:7f00:1",
+      "::ffff:c0a8:101",
+      "::ffff:a00:1",
+      "::ffff:ac10:1",
+      "::ffff:169.254.169.254",
+      "64:ff9b::127.0.0.1",
+      "64:ff9b::7f00:1",
+      "64:ff9b::c0a8:101",
+      "2002:7f00:1::",
+      "2002:c0a8:101::",
+      "2002:a9fe:a9fe::",
+      "::127.0.0.1",
+      "::7f00:1",
+      "::c0a8:101",
+      "::169.254.169.254"
+    ]) {
       expect(isPrivateAddress(ip)).toBe(true);
     }
     expect(isPrivateAddress("93.184.216.34")).toBe(false);
     expect(isPrivateAddress("2606:4700:4700::1111")).toBe(false);
+    expect(isPrivateAddress("2001:4860:4860::8888")).toBe(false);
+    expect(isPrivateAddress("::ffff:8.8.8.8")).toBe(false);
+    expect(isPrivateAddress("::ffff:808:808")).toBe(false);
+    expect(isPrivateAddress("64:ff9b::8.8.8.8")).toBe(false);
+    expect(isPrivateAddress("64:ff9b::808:808")).toBe(false);
+    expect(isPrivateAddress("2002:808:808::")).toBe(false);
+    expect(isPrivateAddress("::8.8.8.8")).toBe(false);
+    expect(isPrivateAddress("::808:808")).toBe(false);
   });
 
   it("requires HTTPS", async () => {

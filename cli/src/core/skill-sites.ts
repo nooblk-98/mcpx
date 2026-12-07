@@ -61,14 +61,80 @@ function isPrivateIPv4(ip: string): boolean {
   return false;
 }
 
+function parseDottedIPv4(value: string): number[] | null {
+  const parts = value.split(".");
+  if (parts.length !== 4) return null;
+  const numbers = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
+  if (numbers.some((number) => !Number.isInteger(number) || number < 0 || number > 255)) return null;
+  return numbers;
+}
+
+/** Expands a dotted IPv4 tail (e.g. `::ffff:127.0.0.1`) into two hex groups. */
+function normalizeIpv4Tail(ip: string): string | null {
+  const lastColon = ip.lastIndexOf(":");
+  if (lastColon < 0) return ip;
+  const tail = ip.slice(lastColon + 1);
+  if (!tail.includes(".")) return ip;
+  const v4 = parseDottedIPv4(tail);
+  if (!v4) return null;
+  const high = (((v4[0] ?? 0) << 8) | (v4[1] ?? 0)).toString(16);
+  const low = (((v4[2] ?? 0) << 8) | (v4[3] ?? 0)).toString(16);
+  return `${ip.slice(0, lastColon + 1)}${high}:${low}`;
+}
+
+/** Parses any valid IPv6 form into eight 16-bit groups; null when malformed. */
+function parseIpv6Groups(value: string): number[] | null {
+  const normalized = normalizeIpv4Tail(value);
+  if (!normalized) return null;
+  const halves = normalized.split("::");
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const groups: number[] = [];
+    for (const part of side.split(":")) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+      groups.push(Number.parseInt(part, 16));
+    }
+    return groups;
+  };
+  const left = parseSide(halves[0] ?? "");
+  const right = parseSide(halves[1] ?? "");
+  if (!left || !right) return null;
+  if (halves.length === 2) {
+    const fill = 8 - left.length - right.length;
+    if (fill < 1) return null;
+    return [...left, ...Array.from({ length: fill }, () => 0), ...right];
+  }
+  return left.length === 8 ? left : null;
+}
+
 function isPrivateIPv6(raw: string): boolean {
   const ip = raw.toLowerCase().split("%")[0] ?? raw.toLowerCase();
-  if (ip === "::" || ip === "::1") return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
-  if (mapped?.[1]) return isPrivateIPv4(mapped[1]);
-  if (/^f[cd][0-9a-f]{2}:/.test(ip)) return true; // fc00::/7 unique local
-  if (/^fe[89ab][0-9a-f]:/.test(ip)) return true; // fe80::/10 link local
-  if (ip.startsWith("ff")) return true; // multicast
+  const groups = parseIpv6Groups(ip);
+  if (!groups) return true; // Malformed IPv6 is never treated as public.
+  const g0 = groups[0] ?? 0;
+  const g1 = groups[1] ?? 0;
+  const g6 = groups[6] ?? 0;
+  const g7 = groups[7] ?? 0;
+  const allZero = (from: number, to: number): boolean => groups.slice(from, to + 1).every((group) => group === 0);
+  const embedded = (hi: number, lo: number): string => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+
+  if (allZero(0, 7)) return true; // ::
+  if (allZero(0, 6) && g7 === 1) return true; // ::1
+  if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+  if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link local
+  if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+
+  // ::ffff:0:0/96 IPv4-mapped, including the compressed hex-pair form
+  // (::ffff:7f00:1) and the dotted form (::ffff:127.0.0.1).
+  if (allZero(0, 4) && groups[5] === 0xffff) return isPrivateIPv4(embedded(g6, g7));
+  // ::/96 IPv4-compatible (deprecated), including :: and ::1.
+  if (allZero(0, 5)) return isPrivateIPv4(embedded(g6, g7));
+  // 64:ff9b::/96 NAT64.
+  if (g0 === 0x0064 && g1 === 0xff9b && allZero(2, 5)) return isPrivateIPv4(embedded(g6, g7));
+  // 2002::/16 6to4 carries the IPv4 address in groups 1 and 2.
+  if (g0 === 0x2002) return isPrivateIPv4(embedded(groups[1] ?? 0, groups[2] ?? 0));
+
   return false;
 }
 
