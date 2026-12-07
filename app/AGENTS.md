@@ -1,6 +1,6 @@
 # Desktop App Overview
 
-The `mcpx` desktop app provides a visual interface for managing MCP servers, featuring a macOS menubar tray with a quick-status popover and a comprehensive dashboard with tabs for managing servers, projects, standard skills, and settings.
+The `mcpx` desktop app provides a visual interface for managing MCP servers, with a platform tray (macOS menu bar, Windows and Linux notification area), a quick-status popover, and a dashboard for servers, projects, add-ons, clients and settings.
 
 ## Architecture
 
@@ -8,7 +8,7 @@ The app is built with **Electron + React** and is designed to be a lightweight w
 
 ### Main Process (`src/main/`)
 - **Lifecycle:** Manages the Electron app lifecycle and window state.
-- **Tray:** Implements a macOS-native menubar tray with a quick-status popover.
+- **Tray:** Implements the platform tray (macOS menu bar, Windows/Linux notification area) with a quick-status popover.
 - **Daemon Management:** Controls the background `mcpx` gateway.
 - **IPC Handlers:** Bridges the renderer to the core CLI logic via `@mcpx/core`.
 
@@ -22,10 +22,13 @@ The app is built with **Electron + React** and is designed to be a lightweight w
 - **Dashboard:** Tabbed interface with multiple views for server management and configuration.
 - **Servers Tab:** Server list, detail views, and real-time logs.
 - **Projects Tab:** Per-project server toggles and project-level configuration.
-- **Library (`PluginsTab.tsx`):** Marketplace discovery and plugin lifecycle management, plus standard Agent Skills installation and editing. Claude, Codex, Cursor, and custom catalogs are supported; unsupported plugin components must be clearly identified.
+- **Add-ons (`src/renderer/views/addons/`):** Marketplace discovery, plugin lifecycle management, and standard Agent Skills installation and editing. Claude, Codex, Cursor, and custom catalogs are supported; unsupported plugin components must be clearly identified.
 - **Settings Tab:** Global configuration and preferences.
 
 ## Building and Installing Locally
+
+The helper scripts in this section install to `/Applications` and are
+macOS-only. On Windows and Linux, use `bun run dev` and `bun run build`.
 
 ### Quick Install
 To build and install the production app to `/Applications`:
@@ -57,7 +60,7 @@ For development with hot reload:
 bun run dev
 ```
 
-This runs the app from source with the dev server. Check the menubar for the tray icon.
+This runs the app from source with the dev server. Check the platform tray for the icon.
 
 ## Technologies
 - **Styling:** Pure Vanilla CSS (no Tailwind/Bootstrap).

@@ -52,13 +52,13 @@ Download the latest build for your platform from [Releases](https://github.com/n
 
 ### CLI
 
-The CLI needs Node.js >= 20 or Bun >= 1.4.0. The npm package is published by upstream:
+The CLI needs Node.js >= 20 or Bun >= 1.4.0. This fork's package is named
+`@nooblk-98/mcpx`; it is not published to npm yet. Build it from source (see
+[Development](#development)), then run `node cli/dist/cli.js` or install the
+built package with `npm install -g ./cli`.
 
-```bash
-npm install -g @kwonye/mcpx@latest
-```
-
-To run this fork's CLI instead, build it from source (see [Development](#development)) and use `node cli/dist/cli.js`.
+The upstream project publishes its own CLI as `@kwonye/mcpx`; installing that
+gets upstream code, not this fork.
 
 ## Quick start
 
@@ -186,7 +186,9 @@ Pushing to `main` with changes under `cli/` or `app/` runs the [release workflow
 ## Documentation
 
 - [CLI reference](docs/cli.md): every command, with examples.
-- [Secrets](docs/secrets.md): storage backends, keychain behavior, and overrides.
+- [CLI package README](cli/README.md): build, install, commands and update behavior.
+- [Secrets](docs/secrets.md): storage backends, keychain behavior, the fork migration, and overrides.
 - [Gateway architecture](docs/architecture.md) and [local gateway](docs/local-gateway.md): ownership, control API, adoption and recovery.
 - [AI development standards](docs/standards.md): Agent Skills, AGENTS.md, MCP Apps, and compatibility.
 - [Observability](docs/observability.md) and [Privacy](PRIVACY.md): anonymous analytics, crash diagnostics, and how to turn them off (`mcpx telemetry disable all`).
+- [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md), and [changelog](CHANGELOG.md).

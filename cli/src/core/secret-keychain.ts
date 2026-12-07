@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { z } from "zod";
 
 /** Login-keychain item that holds the whole mcpx secret map for this user. */
-export const KEYCHAIN_SERVICE = "com.kwonye.mcpx";
+export const KEYCHAIN_SERVICE = "com.nooblk98.mcpx";
+/** Pre-fork service still read once so existing secrets survive the rename. */
+export const LEGACY_KEYCHAIN_SERVICES = ["com.kwonye.mcpx"] as const;
+const READABLE_KEYCHAIN_SERVICES = [KEYCHAIN_SERVICE, ...LEGACY_KEYCHAIN_SERVICES] as const;
 export const KEYCHAIN_ACCOUNT = "secrets";
 export const KEYCHAIN_LABEL = "mcpx secrets";
 
@@ -126,14 +129,14 @@ function assertAccountName(account: string): void {
 }
 
 /** One `security -i` command. The password is inside the stdin line, never in argv. */
-function darwinAddLine(account: string, password: string): string {
+function darwinAddLine(account: string, password: string, service = KEYCHAIN_SERVICE): string {
   assertAccountName(account);
-  return `add-generic-password -s ${KEYCHAIN_SERVICE} -a ${account} -l ${shellQuote(KEYCHAIN_LABEL)} -U -w ${shellQuote(password)}`;
+  return `add-generic-password -s ${service} -a ${account} -l ${shellQuote(KEYCHAIN_LABEL)} -U -w ${shellQuote(password)}`;
 }
 
-function maxDarwinPasswordLength(account: string): number {
+function maxDarwinPasswordLength(account: string, service = KEYCHAIN_SERVICE): number {
   // `shellQuote("x")` contributes the password character plus two quotes.
-  const overhead = darwinAddLine(account, "x").length - 1;
+  const overhead = darwinAddLine(account, "x", service).length - 1;
   return SECURITY_INTERACTIVE_MAX_LINE - overhead;
 }
 
@@ -148,8 +151,8 @@ function chunkCount(stored: string): number | null {
   return count;
 }
 
-function splitPayload(payload: string): string[] {
-  const primaryLimit = maxDarwinPasswordLength(KEYCHAIN_ACCOUNT);
+function splitPayload(payload: string, service = KEYCHAIN_SERVICE): string[] {
+  const primaryLimit = maxDarwinPasswordLength(KEYCHAIN_ACCOUNT, service);
   if (payload.length <= primaryLimit) return [payload];
   if (CHUNK_PASSWORD_LIMIT < 1) {
     throw new Error("The macOS security command cannot accept a keychain password on standard input.");
@@ -187,10 +190,10 @@ function run(request: SecretCommandRequest): SecretCommandResult {
   return commandRunner(request);
 }
 
-function readDarwinItem(account: string): string | null {
+function readDarwinItem(account: string, service = KEYCHAIN_SERVICE): string | null {
   const result = run({
     command: "security",
-    args: ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"]
+    args: ["find-generic-password", "-s", service, "-a", account, "-w"]
   });
   if (isNotFound(result, "darwin")) return null;
   throwIfFailed(result, "security");
@@ -198,14 +201,14 @@ function readDarwinItem(account: string): string | null {
 }
 
 /** Raw base64 payload, or null when the primary item is absent. */
-function readDarwinPayload(): string | null {
-  const primary = readDarwinItem(KEYCHAIN_ACCOUNT);
+function readDarwinPayload(service = KEYCHAIN_SERVICE): string | null {
+  const primary = readDarwinItem(KEYCHAIN_ACCOUNT, service);
   if (primary === null) return null;
   const count = chunkCount(primary);
   if (count === null) return primary;
   let payload = "";
   for (let index = 1; index <= count; index++) {
-    const part = readDarwinItem(chunkAccount(index));
+    const part = readDarwinItem(chunkAccount(index), service);
     if (!part) throw new Error("The keychain secret payload could not be read. Refusing to change it.");
     payload += part;
   }
@@ -220,25 +223,25 @@ function runSecurityLine(line: string): void {
   throwIfFailed(result, "security");
 }
 
-function deleteDarwinAccount(account: string): "deleted" | "missing" {
+function deleteDarwinAccount(account: string, service = KEYCHAIN_SERVICE): "deleted" | "missing" {
   const result = run({
     command: "security",
-    args: ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account]
+    args: ["delete-generic-password", "-s", service, "-a", account]
   });
   if (isNotFound(result, "darwin")) return "missing";
   throwIfFailed(result, "security");
   return "deleted";
 }
 
-function deleteExtraChunks(firstIndex: number): void {
+function deleteExtraChunks(firstIndex: number, service = KEYCHAIN_SERVICE): void {
   for (let index = firstIndex; index <= MAX_KEYCHAIN_CHUNKS; index++) {
-    if (deleteDarwinAccount(chunkAccount(index)) === "missing") return;
+    if (deleteDarwinAccount(chunkAccount(index), service) === "missing") return;
   }
 }
 
-function clearDarwinItems(): void {
-  deleteDarwinAccount(KEYCHAIN_ACCOUNT);
-  deleteExtraChunks(1);
+function clearDarwinItems(service = KEYCHAIN_SERVICE): void {
+  deleteDarwinAccount(KEYCHAIN_ACCOUNT, service);
+  deleteExtraChunks(1, service);
 }
 
 /**
@@ -249,22 +252,22 @@ function clearDarwinItems(): void {
  * the stdin pipe instead. A vault that does not fit on one line is split across
  * `secrets.1` … and the primary item stores only the chunk count.
  */
-function writeDarwinPayload(payload: string): void {
-  const chunks = splitPayload(payload);
+function writeDarwinPayload(payload: string, service = KEYCHAIN_SERVICE): void {
+  const chunks = splitPayload(payload, service);
   if (chunks.length === 1) {
     const only = chunks[0];
     if (only === undefined) throw new Error("The keychain secret payload could not be encoded for the security command.");
-    runSecurityLine(darwinAddLine(KEYCHAIN_ACCOUNT, only));
-    deleteExtraChunks(1);
+    runSecurityLine(darwinAddLine(KEYCHAIN_ACCOUNT, only, service));
+    deleteExtraChunks(1, service);
     return;
   }
   for (let index = 0; index < chunks.length; index++) {
     const chunk = chunks[index];
     if (chunk === undefined) throw new Error("The keychain secret payload could not be encoded for the security command.");
-    runSecurityLine(darwinAddLine(chunkAccount(index + 1), chunk));
+    runSecurityLine(darwinAddLine(chunkAccount(index + 1), chunk, service));
   }
-  runSecurityLine(darwinAddLine(KEYCHAIN_ACCOUNT, `${CHUNK_MANIFEST_PREFIX}${chunks.length}`));
-  deleteExtraChunks(chunks.length + 1);
+  runSecurityLine(darwinAddLine(KEYCHAIN_ACCOUNT, `${CHUNK_MANIFEST_PREFIX}${chunks.length}`, service));
+  deleteExtraChunks(chunks.length + 1, service);
 }
 
 function writeDarwinSecrets(payload: string): void {
@@ -291,14 +294,20 @@ export function readKeychainSecrets(): Record<string, string> {
   const platform = currentPlatform();
   assertKeychainSupported(platform);
   if (platform === "darwin") {
-    const payload = readDarwinPayload();
-    if (payload === null) return {};
-    return decodePayload(payload);
+    // Read the fork's service first, then the pre-fork one so an upgrade keeps secrets.
+    for (const service of READABLE_KEYCHAIN_SERVICES) {
+      const payload = readDarwinPayload(service);
+      if (payload !== null) return decodePayload(payload);
+    }
+    return {};
   }
-  const result = run({ command: "secret-tool", args: ["lookup", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT] });
-  if (isNotFound(result, platform)) return {};
-  throwIfFailed(result, "secret-tool");
-  return decodePayload(result.stdout);
+  for (const service of READABLE_KEYCHAIN_SERVICES) {
+    const result = run({ command: "secret-tool", args: ["lookup", "service", service, "account", KEYCHAIN_ACCOUNT] });
+    if (isNotFound(result, platform)) continue;
+    throwIfFailed(result, "secret-tool");
+    return decodePayload(result.stdout);
+  }
+  return {};
 }
 
 export function writeKeychainSecrets(secrets: Record<string, string>): void {
@@ -325,10 +334,12 @@ export function clearKeychainSecrets(): void {
   const platform = currentPlatform();
   assertKeychainSupported(platform);
   if (platform === "darwin") {
-    clearDarwinItems();
+    for (const service of READABLE_KEYCHAIN_SERVICES) clearDarwinItems(service);
     return;
   }
-  const result = run({ command: "secret-tool", args: ["clear", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT] });
-  if (result.status === 0 || isNotFound(result, platform)) return;
-  throwIfFailed(result, "secret-tool");
+  for (const service of READABLE_KEYCHAIN_SERVICES) {
+    const result = run({ command: "secret-tool", args: ["clear", "service", service, "account", KEYCHAIN_ACCOUNT] });
+    if (result.status === 0 || isNotFound(result, platform)) continue;
+    throwIfFailed(result, "secret-tool");
+  }
 }

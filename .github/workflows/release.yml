@@ -21,9 +21,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Default to read-only; the jobs that publish opt into the extra scopes below.
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   orchestrate:
@@ -37,13 +37,14 @@ jobs:
       release_body: ${{ steps.meta.outputs.release_body }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Detect changed paths
         id: filter
-        uses: dorny/paths-filter@v4
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         with:
           filters: |
             cli:
@@ -52,7 +53,7 @@ jobs:
               - 'app/**'
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
 
@@ -112,12 +113,13 @@ jobs:
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
 
@@ -140,7 +142,7 @@ jobs:
         working-directory: cli
 
       - name: Upload private CLI source maps
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cli-sourcemaps
           path: cli/dist/**/*.js.map
@@ -166,19 +168,21 @@ jobs:
           MCPX_SKIP_DAEMON_AUTOSTART: '1'
         run: |
           PACKAGE_DIR=$(mktemp -d)
-          tar -xzf "kwonye-mcpx-${RELEASE_VERSION}.tgz" -C "$PACKAGE_DIR"
+          # The tarball name follows the package name, which may change with the fork rebrand.
+          TARBALL=$(ls ./*.tgz | head -n1)
+          tar -xzf "$TARBALL" -C "$PACKAGE_DIR"
           test "$(node "$PACKAGE_DIR/package/dist/cli.js" --version)" = "$RELEASE_VERSION"
         working-directory: cli
 
       - name: Upload CLI artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cli-dist
           retention-days: 7
           path: cli/dist/
 
       - name: Upload CLI tarball
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cli-tarball
           retention-days: 7
@@ -197,12 +201,13 @@ jobs:
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
 
@@ -219,7 +224,7 @@ jobs:
         working-directory: cli
 
       - name: Upload private bundled CLI source maps (macOS)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-cli-sourcemaps-macos
           path: cli/dist/**/*.js.map
@@ -249,7 +254,7 @@ jobs:
         working-directory: app
 
       - name: Upload private macOS source maps
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-sourcemaps-macos
           path: app/out/**/*.map
@@ -304,7 +309,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Upload macOS desktop artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-dist-macos
           retention-days: 7
@@ -327,12 +332,13 @@ jobs:
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
 
@@ -349,7 +355,7 @@ jobs:
         working-directory: cli
 
       - name: Upload private bundled CLI source maps (Linux)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-cli-sourcemaps-linux
           path: cli/dist/**/*.js.map
@@ -379,7 +385,7 @@ jobs:
         working-directory: app
 
       - name: Upload private Linux source maps
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-sourcemaps-linux
           path: app/out/**/*.map
@@ -407,7 +413,7 @@ jobs:
           MCPX_INSTALLED_APP_PATH: ${{ github.workspace }}/app/dist/linux-unpacked/mcpx-desktop
 
       - name: Upload Linux desktop artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-dist-linux
           retention-days: 7
@@ -429,12 +435,13 @@ jobs:
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
 
@@ -451,7 +458,7 @@ jobs:
         working-directory: cli
 
       - name: Upload private bundled CLI source maps (Windows)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-cli-sourcemaps-windows
           path: cli/dist/**/*.js.map
@@ -481,7 +488,7 @@ jobs:
         working-directory: app
 
       - name: Upload private Windows source maps
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-sourcemaps-windows
           path: app/out/**/*.map
@@ -497,7 +504,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Windows desktop artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: desktop-dist-windows
           retention-days: 7
@@ -510,18 +517,22 @@ jobs:
     needs: [orchestrate, build-cli, build-desktop-macos, build-desktop-linux, build-desktop-windows]
     if: always() && needs.orchestrate.result == 'success' && (needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped') && (needs.build-desktop-macos.result == 'success' || needs.build-desktop-macos.result == 'skipped') && (needs.build-desktop-linux.result == 'success' || needs.build-desktop-linux.result == 'skipped') && (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped')
     runs-on: ubuntu-latest
+    # This job pushes the release tag and creates the GitHub Release.
+    permissions:
+      contents: write
     env:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: true
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.0
 
@@ -563,71 +574,58 @@ jobs:
           git tag -a "$RELEASE_TAG" -m "$TAG_BODY"
           git push origin "$RELEASE_TAG"
 
-      - name: Set up Node.js for publish
-        if: needs.orchestrate.outputs.include_cli == 'true'
-        uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-
-      - name: Download CLI tarball
-        if: needs.orchestrate.outputs.include_cli == 'true'
-        uses: actions/download-artifact@v6
-        with:
-          name: cli-tarball
-          path: cli-tarball/
-
       - name: Download CLI artifacts
         if: needs.orchestrate.outputs.include_cli == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: cli-dist
           path: cli-dist/
 
       - name: Download CLI source maps
         if: needs.orchestrate.outputs.include_cli == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: cli-sourcemaps
           path: sentry-sourcemaps/cli/
 
       - name: Download bundled CLI source maps from macOS
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-cli-sourcemaps-macos
           path: sentry-sourcemaps/desktop-cli-macos/
 
       - name: Download bundled CLI source maps from Linux
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-cli-sourcemaps-linux
           path: sentry-sourcemaps/desktop-cli-linux/
 
       - name: Download bundled CLI source maps from Windows
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-cli-sourcemaps-windows
           path: sentry-sourcemaps/desktop-cli-windows/
 
       - name: Download macOS source maps
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-sourcemaps-macos
           path: sentry-sourcemaps/desktop-macos/
 
       - name: Download Linux source maps
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-sourcemaps-linux
           path: sentry-sourcemaps/desktop-linux/
 
       - name: Download Windows source maps
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-sourcemaps-windows
           path: sentry-sourcemaps/desktop-windows/
@@ -655,34 +653,29 @@ jobs:
           done
           npx --yes @sentry/cli@2.47.0 releases finalize "$SENTRY_RELEASE"
 
-      - name: Publish to npm
-        # Opt-in: set repository variable PUBLISH_NPM=true once you own an npm package name.
-        if: needs.orchestrate.outputs.include_cli == 'true' && vars.PUBLISH_NPM == 'true'
-        run: npm publish ./cli-tarball/*.tgz --provenance --access public
-
       - name: Download macOS desktop artifacts
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-dist-macos
           path: desktop-dist-macos/
 
       - name: Download Linux desktop artifacts
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-dist-linux
           path: desktop-dist-linux/
 
       - name: Download Windows desktop artifacts
         if: needs.orchestrate.outputs.include_desktop == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: desktop-dist-windows
           path: desktop-dist-windows/
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ needs.orchestrate.outputs.tag }}
           body: ${{ needs.orchestrate.outputs.release_body }}
@@ -701,3 +694,28 @@ jobs:
             desktop-dist-windows/*.blockmap
             desktop-dist-windows/*latest*.yml
           fail_on_unmatched_files: false
+
+  publish-npm:
+    needs: [orchestrate, build-cli]
+    # Opt-in: set repository variable PUBLISH_NPM=true once you own an npm package name.
+    if: needs.orchestrate.outputs.include_cli == 'true' && vars.PUBLISH_NPM == 'true'
+    runs-on: ubuntu-latest
+    # Kept separate so id-token (OIDC provenance) is only exposed to the publish job.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download CLI tarball
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: cli-tarball
+          path: cli-tarball/
+
+      - name: Set up Node.js for publish
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Publish to npm
+        run: npm publish ./cli-tarball/*.tgz --provenance --access public

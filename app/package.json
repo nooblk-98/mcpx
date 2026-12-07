@@ -1,14 +1,14 @@
 {
   "name": "mcpx-desktop",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "private": true,
   "packageManager": "bun@1.4.0",
   "description": "mcpx desktop app",
-  "homepage": "https://github.com/kwonye/mcpx",
-  "author": "kwonye",
+  "homepage": "https://github.com/nooblk-98/mcpx",
+  "author": "nooblk-98",
   "main": "./out/main/index.js",
   "build": {
-    "appId": "io.github.kwonye.mcpx",
+    "appId": "io.github.nooblk98.mcpx",
     "productName": "mcpx",
     "directories": {
       "buildResources": "resources",
@@ -37,7 +37,7 @@
         "AppImage",
         "deb"
       ],
-      "maintainer": "kwonye",
+      "maintainer": "nooblk-98",
       "desktop": {
         "entry": {
           "Name": "mcpx",

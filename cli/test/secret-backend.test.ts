@@ -8,7 +8,9 @@ import {
   KEYCHAIN_ACCOUNT,
   KEYCHAIN_LABEL,
   KEYCHAIN_SERVICE,
+  LEGACY_KEYCHAIN_SERVICES,
   SECURITY_INTERACTIVE_MAX_LINE,
+  readKeychainSecrets,
   setSecretCommandRunnerForTests,
   setSecretKeychainPlatformForTests,
   type SecretCommandRequest,
@@ -625,5 +627,25 @@ describe("keychain secret backend", () => {
     expect(() => switchSecretBackend("keychain")).toThrow(/secret-tool/);
     expect(getSecretBackend()).toBe("file");
     expect(new SecretsManager().getSecret("alpha")).toBe("keep");
+  });
+});
+
+describe("keychain rebrand read fallback", () => {
+  it("reads a pre-fork item when the fork service has nothing", () => {
+    setSecretKeychainPlatformForTests("darwin");
+    const payload = encodePayload({ TOKEN: "legacy-value" });
+    const calls: string[] = [];
+    setSecretCommandRunnerForTests((request) => {
+      calls.push(request.args.join(" "));
+      const service = request.args[request.args.indexOf("-s") + 1];
+      if (request.args[0] === "find-generic-password" && service === LEGACY_KEYCHAIN_SERVICES[0]) {
+        return { status: 0, stdout: `${payload}\n`, stderr: "" };
+      }
+      return { status: 44, stdout: "", stderr: "The specified item could not be found in the keychain." };
+    });
+
+    expect(readKeychainSecrets()).toEqual({ TOKEN: "legacy-value" });
+    expect(calls.some((line) => line.includes(KEYCHAIN_SERVICE))).toBe(true);
+    expect(calls.some((line) => line.includes(LEGACY_KEYCHAIN_SERVICES[0]))).toBe(true);
   });
 });

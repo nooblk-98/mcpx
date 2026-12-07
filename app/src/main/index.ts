@@ -98,7 +98,7 @@ function windowsAppUserModelId(): string {
   if (!app.isPackaged) {
     return process.execPath;
   }
-  return isDevDesktopApp() ? "io.github.kwonye.mcpx.dev" : "io.github.kwonye.mcpx";
+  return isDevDesktopApp() ? "io.github.nooblk98.mcpx.dev" : "io.github.nooblk98.mcpx";
 }
 
 async function createTrayIfSupported(): Promise<ReturnType<typeof createTray> | null> {

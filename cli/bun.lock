@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "@kwonye/mcpx",
+      "name": "@nooblk-98/mcpx",
       "dependencies": {
         "@iarna/toml": "^2.2.5",
         "@modelcontextprotocol/client": "^2.4.0",

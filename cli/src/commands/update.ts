@@ -34,6 +34,10 @@ export function registerUpdate(program: Command, _ctx: CommandContext): void {
       }
 
       process.stdout.write(`Current: ${status.currentVersion}\n`);
+      if (status.disabled) {
+        process.stdout.write(`Status:  ${status.notice ?? "Update checks are disabled."}\n`);
+        return;
+      }
       if (status.latestVersion) {
         process.stdout.write(`Latest:  ${status.latestVersion}\n`);
         if (status.updateAvailable) {

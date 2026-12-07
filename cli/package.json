@@ -1,5 +1,5 @@
 {
-  "name": "@kwonye/mcpx",
+  "name": "@nooblk-98/mcpx",
   "version": "0.1.3",
   "description": "HTTP-first MCP gateway and cross-client installer",
   "keywords": [
@@ -12,20 +12,20 @@
     "gateway-proxy",
     "gateway-installer"
   ],
-  "homepage": "https://github.com/kwonye/mcpx#readme",
+  "homepage": "https://github.com/nooblk-98/mcpx#readme",
   "bugs": {
-    "url": "https://github.com/kwonye/mcpx/issues"
+    "url": "https://github.com/nooblk-98/mcpx/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kwonye/mcpx.git",
+    "url": "git+https://github.com/nooblk-98/mcpx.git",
     "directory": "cli"
   },
   "license": "MIT",
-  "author": "Will Kwon",
+  "author": "nooblk-98",
   "type": "module",
   "packageManager": "bun@1.4.0",
-  "main": "index.js",
+  "main": "./dist/cli.js",
   "exports": {
     ".": "./dist/cli.js",
     "./core": "./dist/core/index.js",

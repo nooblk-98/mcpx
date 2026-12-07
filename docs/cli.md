@@ -201,6 +201,28 @@ mcpx share import ./shared-environment --dry-run --locked
 mcpx share import ./shared-environment --locked --input server.docs.header.X-Team=team-a
 ```
 
+## Updates
+
+Desktop builds auto-update from this fork's GitHub Releases
+(`nooblk-98/mcpx`). The CLI never stages another publisher's npm package:
+self-update is disabled by default, and the release workflow reads versions only
+from this repository's manifests and tags.
+
+```bash
+mcpx update check     # current version; prints the disabled notice by default
+mcpx update status    # show a staged update, if any
+mcpx update install   # stage an update when a fork-owned package is configured
+mcpx update rollback  # clear a staged or broken update
+```
+
+To opt in, set `MCPX_UPDATE_NPM_PACKAGE` to a fork-owned package name
+(`@nooblk-98/...` or `@nooblk98/...`). Any other value, including the upstream
+`@kwonye/mcpx`, leaves update checks disabled. When enabled, `mcpx update
+install` runs `npm pack` for that package and stages the result; the staged
+version runs on the next invocation and the installed version is used again if
+the staged copy fails. Without the variable, download CLI releases from the
+repository's Actions artifacts or build from source.
+
 ## Config, data, and state
 
 mcpx uses the same directory layout on every platform, under the user profile. On Windows that is `%USERPROFILE%`, not `%APPDATA%` (some synced clients, such as VS Code, still use their own native paths).

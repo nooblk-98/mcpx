@@ -3,7 +3,7 @@ import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { getUpdatesDir, getUpdateLockPath, ensureDir } from "./paths.js";
-import { checkForUpdates, stageUpdate, clearStagedUpdate, getStagedUpdate, removeOldVersions, compareVersions } from "./update.js";
+import { checkForUpdates, stageUpdate, clearStagedUpdate, getStagedUpdate, removeOldVersions, compareVersions, getUpdatePackageName, RELEASES_URL } from "./update.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -49,7 +49,16 @@ function isUpdateInProgress(): boolean {
   }
 }
 
-async function downloadAndStageUpdate(): Promise<{ success: boolean; version?: string; error?: string }> {
+async function downloadAndStageUpdate(): Promise<{ success: boolean; version?: string; error?: string; disabled?: boolean }> {
+  const packageName = getUpdatePackageName();
+  if (!packageName) {
+    return {
+      success: false,
+      disabled: true,
+      error: `CLI self-update is disabled in this fork. Download releases from ${RELEASES_URL}.`
+    };
+  }
+
   const updateStatus = await checkForUpdates();
 
   if (!updateStatus.latestVersion || !updateStatus.updateAvailable) {
@@ -73,9 +82,19 @@ async function downloadAndStageUpdate(): Promise<{ success: boolean; version?: s
   try {
     ensureDir(versionDir);
 
-    await execFileAsync("npm", ["pack", `@kwonye/mcpx@${targetVersion}`, "--json"], { cwd: versionDir });
+    const packResult = await execFileAsync("npm", ["pack", `${packageName}@${targetVersion}`, "--json"], { cwd: versionDir });
+    let packedFilename: string | undefined;
+    try {
+      const parsed = JSON.parse(String(packResult.stdout)) as Array<{ filename?: unknown }> | { filename?: unknown };
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      if (first && typeof first.filename === "string") packedFilename = first.filename;
+    } catch {
+      // Fall back to npm's deterministic name for this package.
+    }
 
-    const tarballPath = path.join(versionDir, `kwonye-mcpx-${targetVersion}.tgz`);
+    // `npm pack` names scoped packages `<scope>-<name>-<version>.tgz`.
+    const fallbackTarball = `${packageName.replace(/^@/, "").replace(/\//g, "-")}-${targetVersion}.tgz`;
+    const tarballPath = path.join(versionDir, packedFilename ?? fallbackTarball);
     if (!fs.existsSync(tarballPath)) {
       throw new Error("Downloaded tarball not found");
     }
@@ -157,7 +176,7 @@ export async function runBackgroundUpdate(): Promise<void> {
 
     if (result.success && result.version) {
       console.error(`[update-manager] Update staged: v${result.version}. Will activate on next run.`);
-    } else if (result.error && result.error !== "No update available") {
+    } else if (!result.disabled && result.error && result.error !== "No update available") {
       console.error(`[update-manager] Update check failed: ${result.error}`);
     }
   } catch (error) {

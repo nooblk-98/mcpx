@@ -100,7 +100,6 @@ function parseArgs(argv) {
 }
 
 async function cmdNextVersion(args) {
-  const includeCli = parseBoolean(args["include-cli"], "--include-cli");
   parseBoolean(args["include-desktop"], "--include-desktop");
 
   const versions = [];
@@ -114,17 +113,8 @@ async function cmdNextVersion(args) {
   );
   versions.push(latestTagVersion || "0.0.0");
 
-  if (includeCli) {
-    const npmVersion = await (async () => {
-      try {
-        const res = await fetch("https://registry.npmjs.org/@kwonye%2fmcpx/latest");
-        if (!res.ok) return "";
-        const data = await res.json();
-        return data.version ?? "";
-      } catch { return ""; }
-    })() || "0.0.0";
-    versions.push(npmVersion);
-  }
+  // Version numbers come from this fork's manifests and tags only. Never read
+  // them from another publisher's npm registry.
 
   const base = parseSemver(maxSemverString(versions));
   process.stdout.write(`${formatSemver(bumpPatch(base))}\n`);

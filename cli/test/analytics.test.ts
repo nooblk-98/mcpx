@@ -8,6 +8,8 @@ import { setupTempEnv } from "./helpers.js";
 const ANALYTICS_ENV_KEYS = [
   "POSTHOG_API_KEY",
   "POSTHOG_HOST",
+  "MCPX_POSTHOG_HOST",
+  "MCPX_POSTHOG_PROJECT_TOKEN",
   "MCPX_TELEMETRY_DISABLED",
   "DO_NOT_TRACK",
   "MCPX_TELEMETRY_ALLOW_TESTING",
@@ -26,6 +28,8 @@ function snapshotEnv(): Record<(typeof ANALYTICS_ENV_KEYS)[number], string | und
   return {
     POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
     POSTHOG_HOST: process.env.POSTHOG_HOST,
+    MCPX_POSTHOG_HOST: process.env.MCPX_POSTHOG_HOST,
+    MCPX_POSTHOG_PROJECT_TOKEN: process.env.MCPX_POSTHOG_PROJECT_TOKEN,
     MCPX_TELEMETRY_DISABLED: process.env.MCPX_TELEMETRY_DISABLED,
     DO_NOT_TRACK: process.env.DO_NOT_TRACK,
     MCPX_TELEMETRY_ALLOW_TESTING: process.env.MCPX_TELEMETRY_ALLOW_TESTING,
@@ -134,6 +138,10 @@ describe("analytics silence", () => {
     process.env.MCPX_TELEMETRY_ALLOW_TESTING = "1";
     delete process.env.MCPX_TELEMETRY_DISABLED;
     delete process.env.DO_NOT_TRACK;
+    // These belong to the telemetry suite and must not override the analytics
+    // host/key when test files share one process.
+    delete process.env.MCPX_POSTHOG_HOST;
+    delete process.env.MCPX_POSTHOG_PROJECT_TOKEN;
   }
 
   it("stays silent and sends nothing when MCPX_TELEMETRY_DISABLED is set, even with a key", async () => {
@@ -257,5 +265,26 @@ describe("analytics silence", () => {
     const serialized = JSON.stringify(collector.bodies());
     expect(serialized).toContain("server_added");
     expect(serialized).toContain("stdio");
+  });
+
+  it("ignores a telemetry host left by another test file", async () => {
+    isolate("mcpx-analytics-host-leak-");
+    const collector = await useCollector();
+    // Simulate MCPX_POSTHOG_HOST surviving from the telemetry suite's collector.
+    process.env.MCPX_POSTHOG_HOST = "http://127.0.0.1:1";
+    enableTelemetryEnv();
+    process.env.POSTHOG_API_KEY = "phc_test_key";
+    process.env.NODE_ENV = "production";
+    acknowledgeTelemetryNotice();
+    updateTelemetryPreferences({ errorReportingEnabled: false });
+
+    const output = await expectSilent(async () => {
+      capture("server_added", { transport: "stdio" });
+      await shutdown();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    assertNoPostHogWarning(output);
+    expect(JSON.stringify(collector.bodies())).toContain("server_added");
   });
 });

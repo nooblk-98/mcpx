@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getLogDir, getServiceDir, getServiceLogPath, homeDir } from "../core/paths.js";
-import { LAUNCHD_LABEL, SYSTEMD_UNIT_NAME, WINDOWS_TASK_PREFIX, XDG_AUTOSTART_FILE } from "./constants.js";
+import { LAUNCHD_LABEL, LEGACY_LAUNCHD_LABEL, SYSTEMD_UNIT_NAME, WINDOWS_TASK_PREFIX, XDG_AUTOSTART_FILE } from "./constants.js";
 import {
   encodeUtf16LeWithBom,
   renderLaunchdPlist,
@@ -114,9 +114,28 @@ function failure(log: CommandLog, what: string): ManagerOpResult {
 
 export function createLaunchdManager(ctx: ServiceContext): ServiceManager {
   const definitionPath = path.join(ctx.homeDir, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+  const legacyDefinitionPath = path.join(ctx.homeDir, "Library", "LaunchAgents", `${LEGACY_LAUNCHD_LABEL}.plist`);
   const domain = `gui/${ctx.uid ?? 0}`;
   const target = `${domain}/${LAUNCHD_LABEL}`;
   const isLoaded = () => ctx.runner("launchctl", ["print", target]).code === 0;
+
+  /**
+   * Upgrade path: stop and remove the pre-fork LaunchAgent so only one gateway
+   * runs. Returns an error message when the old job is still loaded; the caller
+   * must then keep the legacy plist and not install the new label.
+   */
+  const removeLegacy = (log: CommandLog): string | null => {
+    if (!fs.existsSync(legacyDefinitionPath)) return null;
+    const legacyTarget = `${domain}/${LEGACY_LAUNCHD_LABEL}`;
+    const bootout = log.run("launchctl", ["bootout", legacyTarget]);
+    const stillLoaded = ctx.runner("launchctl", ["print", legacyTarget]).code === 0;
+    if (stillLoaded) {
+      const detail = bootout.code !== 0 ? `; launchctl bootout exited ${bootout.code}` : "";
+      return `Could not unload the previous mcpx service (${LEGACY_LAUNCHD_LABEL}${detail}). Kept ${legacyDefinitionPath} and did not install ${LAUNCHD_LABEL}.`;
+    }
+    removeFile(legacyDefinitionPath);
+    return null;
+  };
 
   return {
     kind: "launchd",
@@ -127,6 +146,8 @@ export function createLaunchdManager(ctx: ServiceContext): ServiceManager {
     isLoaded,
     install(program, options) {
       const log = new CommandLog(ctx.runner);
+      const migrationError = removeLegacy(log);
+      if (migrationError) return log.result(false, migrationError);
       fs.mkdirSync(getLogDir(), { recursive: true });
       writeFileAtomic(definitionPath, renderLaunchdPlist({
         label: LAUNCHD_LABEL,
@@ -146,7 +167,8 @@ export function createLaunchdManager(ctx: ServiceContext): ServiceManager {
       const log = new CommandLog(ctx.runner);
       log.run("launchctl", ["bootout", target]);
       removeFile(definitionPath);
-      return log.result(true, `Removed ${LAUNCHD_LABEL}.`);
+      const migrationError = removeLegacy(log);
+      return log.result(migrationError === null, migrationError ?? `Removed ${LAUNCHD_LABEL}.`);
     },
     start() {
       const log = new CommandLog(ctx.runner);

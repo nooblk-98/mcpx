@@ -60,9 +60,14 @@ export function writeJsonAtomic(filePath: string, data: unknown): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   const content = `${JSON.stringify(data, null, 2)}\n`;
-  const descriptor = fs.openSync(tempPath, "w", 0o600);
-  try { fs.writeFileSync(descriptor, content); fsyncBestEffort(descriptor); } finally { fs.closeSync(descriptor); }
-  fs.renameSync(tempPath, filePath);
+  try {
+    const descriptor = fs.openSync(tempPath, "w", 0o600);
+    try { fs.writeFileSync(descriptor, content); fsyncBestEffort(descriptor); } finally { fs.closeSync(descriptor); }
+    fs.renameSync(tempPath, filePath);
+  } catch (error) {
+    try { fs.rmSync(tempPath, { force: true }); } catch { /* best effort */ }
+    throw error;
+  }
   if (process.platform !== "win32") {
     const directory = fs.openSync(path.dirname(filePath), "r");
     try { fsyncBestEffort(directory); } finally { fs.closeSync(directory); }
