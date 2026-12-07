@@ -8,7 +8,7 @@ test.describe("dashboard UI", () => {
       await goTo(window, "Clients");
       await expect(window.getByRole("button", { name: "Sync now" })).toBeVisible();
       await goTo(window, "Add-ons");
-      for (const tab of ["Installed", "Discover", "Skills", "Sources"]) {
+      for (const tab of ["Library", "Skills", "Skill browser", "Sources"]) {
         await expect(window.getByRole("tab", { name: new RegExp(`^${tab}`) })).toBeVisible();
       }
       await expect(window.getByRole("button", { name: "Import / export environment" })).toBeVisible();

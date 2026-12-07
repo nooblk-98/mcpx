@@ -12,19 +12,17 @@ test("navigates Add-ons by keyboard without discarding a skill draft on focus", 
     writeFileSync(join(skillDir, "SKILL.md"), originalMarkdown);
 
     await goTo(window, "Add-ons");
-    const installed = window.getByRole("tab", { name: "Installed" });
-    const discover = window.getByRole("tab", { name: "Discover" });
+    const library = window.getByRole("tab", { name: "Library" });
     const skills = window.getByRole("tab", { name: /^Skills/ });
-    await installed.focus();
+    await library.focus();
     await window.keyboard.press("ArrowRight");
-    await expect(discover).toBeFocused();
-    await expect(installed).toHaveAttribute("aria-selected", "true");
+    await expect(skills).toBeFocused();
+    await expect(library).toHaveAttribute("aria-selected", "true");
     await window.keyboard.press("Tab");
-    await expect(window.getByRole("tabpanel", { name: "Installed" })).toBeFocused();
+    await expect(window.getByRole("tabpanel", { name: "Library" })).toBeFocused();
     await window.keyboard.press("Shift+Tab");
-    await expect(installed).toBeFocused();
+    await expect(library).toBeFocused();
 
-    await window.keyboard.press("ArrowRight");
     await window.keyboard.press("ArrowRight");
     await expect(skills).toBeFocused();
     await window.keyboard.press("Space");
@@ -34,7 +32,7 @@ test("navigates Add-ons by keyboard without discarding a skill draft on focus", 
     await expect(editor).toHaveValue("Draft content.");
     await skills.focus();
     await window.keyboard.press("ArrowLeft");
-    await expect(discover).toBeFocused();
+    await expect(library).toBeFocused();
     await expect(skills).toHaveAttribute("aria-selected", "true");
     const confirmation = window.getByRole("alertdialog", { name: "Discard unsaved changes?" });
     await expect(confirmation).toHaveCount(0);
@@ -43,6 +41,6 @@ test("navigates Add-ons by keyboard without discarding a skill draft on focus", 
     await window.keyboard.press("Enter");
     await expect(confirmation).toHaveCount(0);
     await expect(editor).toHaveValue("Draft content.");
-    await expect(discover).toBeFocused();
+    await expect(library).toBeFocused();
   }, { config: { gateway: { autoStart: false } } });
 });
