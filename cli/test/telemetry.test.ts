@@ -30,6 +30,7 @@ describe("anonymous telemetry preferences", () => {
   afterEach(() => {
     while (cleanups.length > 0) cleanups.pop()?.();
     delete process.env.MCPX_POSTHOG_PROJECT_TOKEN;
+    delete process.env.MCPX_POSTHOG_HOST;
     delete process.env.MCPX_SENTRY_DSN;
     delete process.env.MCPX_TELEMETRY_DISABLED;
     delete process.env.DO_NOT_TRACK;
