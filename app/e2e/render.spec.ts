@@ -7,7 +7,7 @@ test.describe("render", () => {
     await withDashboard(async ({ window }) => {
       await expect(window.locator("#root")).toHaveCount(1);
       const nav = window.getByRole("navigation", { name: "Main" });
-      for (const section of ["Servers", "Clients", "Add-ons", "Projects", "Settings"]) {
+      for (const section of ["Servers", "Clients", "Add-ons", "Skills", "Projects", "Settings"]) {
         await expect(nav.getByRole("button", { name: section })).toBeVisible();
       }
       await expect(window.getByRole("heading", { name: "Servers", level: 1 })).toBeVisible();

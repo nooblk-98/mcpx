@@ -45,7 +45,8 @@ export class PluginCache {
   }
 
   private shaDir(srcDir: string, sha: string): string {
-    return path.join(srcDir, sha);
+    const key = sha.startsWith("npm-") ? `npm-${crypto.createHash("sha256").update(sha).digest("hex")}` : sha;
+    return path.join(srcDir, key);
   }
 
   async resolveSha(source: PluginSource): Promise<string> {
@@ -172,15 +173,19 @@ export class PluginCache {
 
     if (source.type === "npm") {
       const pkg = source.packageName ?? source.original.replace(/^npm:/, "").replace(source.ref ? `@${source.ref}` : "", "");
-      const spec = source.ref ? `${pkg}@${source.ref}` : pkg;
+      const resolved = /^npm-(.+?)-(.+)$/.exec(sha);
+      const spec = resolved ? `${pkg}@${resolved[1]}` : source.ref ? `${pkg}@${source.ref}` : pkg;
       const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
       try {
         const { stdout } = await execFileAsync("npm", ["pack", spec, "--ignore-scripts", "--json", "--pack-destination", tmpDir], { timeout: 120000 });
         const packed = JSON.parse(stdout) as Array<{ filename?: string; version?: string; integrity?: string }>;
         const filename = packed[0]?.filename;
         if (!filename) throw new Error(`npm did not produce an archive for ${spec}`);
+        if (resolved && (packed[0]?.version !== resolved[1] || packed[0]?.integrity !== resolved[2])) {
+          throw new Error(`npm package ${spec} changed while it was being fetched`);
+        }
         const archive = path.join(tmpDir, filename);
-        const actualSha = `npm-${packed[0]?.version ?? source.ref ?? "latest"}-${crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex")}`;
+        const actualSha = sha;
         const finalDest = this.shaDir(srcDir, actualSha);
         if (!fs.existsSync(finalDest)) {
           ensureDir(finalDest);

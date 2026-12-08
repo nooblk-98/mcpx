@@ -6,7 +6,7 @@ export function toDesktopPlatform(platform: NodeJS.Platform = process.platform):
 }
 
 /** Dashboard routes the renderer understands for the `navigate` IPC message. */
-export type DashboardRoute = "servers" | "clients" | "addons" | "projects" | "settings";
+export type DashboardRoute = "servers" | "clients" | "addons" | "skills" | "projects" | "settings";
 
 export interface Rect {
   x: number;

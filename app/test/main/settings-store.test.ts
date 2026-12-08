@@ -60,8 +60,16 @@ describe("settings store", () => {
     expect(persisted).toEqual(settings);
   });
 
-  it("falls back to defaults when settings file is invalid JSON", async () => {
-    fs.writeFileSync(settingsFilePath, "{invalid-json", "utf8");
+  it("keeps the Skills tab as its own route", async () => {
+    fs.writeFileSync(settingsFilePath, JSON.stringify({ activeTab: "skills" }), "utf8");
+
+    const { loadDesktopSettings } = await import("../../src/main/settings-store");
+    const settings = loadDesktopSettings();
+
+    expect(settings.activeTab).toBe("skills");
+  });
+
+  it("falls back to defaults when settings file is invalid JSON", async () => {    fs.writeFileSync(settingsFilePath, "{invalid-json", "utf8");
 
     const { loadDesktopSettings } = await import("../../src/main/settings-store");
     const settings = loadDesktopSettings();

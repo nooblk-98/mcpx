@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { PluginCache } from "../src/core/plugin-cache.js";
+import { getPluginCacheRoot } from "../src/core/paths.js";
 import { PluginDataManager } from "../src/core/plugin-data.js";
 import { PluginLifecycle } from "../src/core/plugin-lifecycle.js";
 import { PluginManager, resetPluginProjectOverride, setPluginProjectOverride } from "../src/core/plugin-manager.js";
@@ -147,6 +148,39 @@ describe("plugin cache", () => {
     // Verify cache hit is idempotent
     const cached2 = await cache.fetch(source, "test-plugin");
     expect(cached2.root).toBe(cached.root);
+  });
+
+  it("reuses an npm cache entry keyed by its resolved integrity without invoking npm", async () => {
+    const cache = new PluginCache();
+    const source = parseSource("npm:fake@1.0.0");
+    // Real npm integrity values contain "/" and "+", so the cache key must be
+    // derived rather than using the identity as a path segment.
+    const identity = "npm-1.0.0-sha512-abc+/def==";
+    source.resolvedSha = identity;
+    const cacheKey = `npm-${crypto.createHash("sha256").update(identity).digest("hex")}`;
+    const destDir = path.join(getPluginCacheRoot(), "npm_fake", cacheKey);
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.writeFileSync(path.join(destDir, "SKILL.md"), "---\nname: fake\ndescription: Fake\n---\nBody");
+
+    // Any npm invocation now fails: a cache-key mismatch would fall through to
+    // `npm pack` instead of reusing this unpacked entry.
+    const oldPath = process.env.PATH;
+    const oldWinPath = process.env.Path;
+    const emptyPath = path.join(env.root, "empty-path");
+    fs.mkdirSync(emptyPath, { recursive: true });
+    process.env.PATH = emptyPath;
+    process.env.Path = emptyPath;
+    try {
+      const cached = await cache.fetch(source, "fake");
+      expect(cached.root).toBe(destDir);
+      expect(cached.sha).toBe(identity);
+      expect(fs.readFileSync(path.join(cached.root, "SKILL.md"), "utf8")).toContain("name: fake");
+    } finally {
+      if (oldPath === undefined) delete process.env.PATH;
+      else process.env.PATH = oldPath;
+      if (oldWinPath === undefined) delete process.env.Path;
+      else process.env.Path = oldWinPath;
+    }
   });
 
   it("keeps a local cache directory short when the source path is long", async () => {

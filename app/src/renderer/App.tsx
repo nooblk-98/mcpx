@@ -8,6 +8,7 @@ import { ServersView } from "./views/servers/ServersView";
 import { SignInHost } from "./views/servers/SignInHost";
 import { ClientsView } from "./views/clients/ClientsView";
 import { AddonsView } from "./views/addons/AddonsView";
+import { SkillsView } from "./views/addons/SkillsView";
 import { ProjectsView } from "./views/projects/ProjectsView";
 import { SettingsView } from "./views/settings/SettingsView";
 import { useManagementEvents } from "./hooks/useManagement";
@@ -48,6 +49,7 @@ export function Dashboard() {
       {route === "servers" && <ServersView />}
       {route === "clients" && <ClientsView />}
       {route === "addons" && <AddonsView focusInstalled={focusInstalledAddons} />}
+      {route === "skills" && <SkillsView />}
       {route === "projects" && <ProjectsView />}
       {route === "settings" && <SettingsView />}
       <SignInHost />

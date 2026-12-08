@@ -33,7 +33,7 @@ export const serverSpecSchema = z.discriminatedUnion("transport", [httpSpecSchem
 
 const secretsSchema = z.record(secretName, z.string()).optional();
 const pluginComponent = z.enum(["mcpServers", "skills", "hooks", "agents", "commands"]);
-const desktopTab = z.enum(["overview", "harnesses", "activity", "servers", "projects", "plugins", "settings"]);
+const desktopTab = z.enum(["overview", "harnesses", "activity", "servers", "projects", "plugins", "skills", "settings"]);
 const telemetryTab = z.enum(["servers", "projects", "plugins", "settings"]);
 
 const adoptionItemShape = z.object({

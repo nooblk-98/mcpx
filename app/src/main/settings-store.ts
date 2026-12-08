@@ -7,7 +7,7 @@ import {
   type DesktopSettingsPatch
 } from "../shared/desktop-settings";
 
-const VALID_TABS = ["overview", "harnesses", "activity", "servers", "projects", "plugins", "settings"] as const;
+const VALID_TABS = ["overview", "harnesses", "activity", "servers", "projects", "plugins", "skills", "settings"] as const;
 
 function settingsPath(): string {
   return path.join(app.getPath("userData"), "settings.json");
@@ -18,10 +18,10 @@ function normalizeSettings(value: unknown): DesktopSettings {
     ? (value as Partial<DesktopSettings>)
     : {};
 
-  const legacyTab = (partial as { activeTab?: string }).activeTab === "skills" ? "plugins" : (partial as { activeTab?: string }).activeTab;
-  const activeTab = typeof legacyTab === "string" &&
-    VALID_TABS.includes(legacyTab as typeof VALID_TABS[number])
-    ? legacyTab
+  const activeTab = (partial as { activeTab?: string }).activeTab;
+  const normalizedTab = typeof activeTab === "string" &&
+    VALID_TABS.includes(activeTab as typeof VALID_TABS[number])
+    ? activeTab
     : "overview";
 
   return {
@@ -34,7 +34,7 @@ function normalizeSettings(value: unknown): DesktopSettings {
     errorNotificationsEnabled: typeof partial.errorNotificationsEnabled === "boolean"
       ? partial.errorNotificationsEnabled
       : DEFAULT_DESKTOP_SETTINGS.errorNotificationsEnabled,
-    activeTab: activeTab as DesktopSettings["activeTab"]
+    activeTab: normalizedTab as DesktopSettings["activeTab"]
   };
 }
 

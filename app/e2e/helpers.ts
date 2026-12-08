@@ -237,7 +237,7 @@ export async function withDashboard(body: (context: AppContext) => Promise<void>
 }
 
 /** Clicks a primary section in the sidebar. */
-export async function goTo(window: Page, section: "Servers" | "Clients" | "Add-ons" | "Projects" | "Settings"): Promise<void> {
+export async function goTo(window: Page, section: "Servers" | "Clients" | "Add-ons" | "Skills" | "Projects" | "Settings"): Promise<void> {
   await window.getByRole("navigation", { name: "Main" }).getByRole("button", { name: section }).click();
   await expect(window.getByRole("heading", { name: section, level: 1 })).toBeVisible();
 }

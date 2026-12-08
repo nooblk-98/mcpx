@@ -129,7 +129,7 @@ export type IpcChannelKey = keyof typeof IPC;
 export type IpcChannel = (typeof IPC)[IpcChannelKey];
 
 /** Routes the dashboard understands. */
-export const DASHBOARD_ROUTES = ["servers", "clients", "addons", "projects", "settings"] as const;
+export const DASHBOARD_ROUTES = ["servers", "clients", "addons", "skills", "projects", "settings"] as const;
 export type DashboardRoute = (typeof DASHBOARD_ROUTES)[number];
 export type DashboardOpenRoute = DashboardRoute | "servers:add";
 export type DashboardServerSelection = { route: "servers"; serverName: string };

@@ -24,6 +24,8 @@ interface NavigationState {
   projectSelection: ProjectSelection | null;
   focusInstalledAddons: boolean;
   intent: Intent | null;
+  /** Route the person asked for while the current page holds unsaved edits. */
+  pendingRoute: Route | null;
   go: (route: Route) => void;
   openServer: (name: string | null) => void;
   openProject: (path: string | null, pendingName?: string) => void;
@@ -31,13 +33,17 @@ interface NavigationState {
   openInstalledAddons: () => void;
   request: (intent: Intent) => void;
   clearIntent: () => void;
+  /** Mark the current page as holding unsaved edits that must block navigation. */
+  setRouteDirty: (dirty: boolean) => void;
+  confirmRouteChange: () => void;
+  cancelRouteChange: () => void;
 }
 
 const NavigationContext = createContext<NavigationState | null>(null);
 
 /** Desktop settings persist the last tab; it predates Clients/Add-ons naming. */
-const ROUTE_TO_TAB: Record<Route, DesktopTab> = { servers: "servers", clients: "harnesses", projects: "projects", addons: "plugins", settings: "settings" };
-const TAB_TO_ROUTE: Record<string, Route> = { overview: "servers", servers: "servers", harnesses: "clients", activity: "clients", projects: "projects", plugins: "addons", skills: "addons", settings: "settings" };
+const ROUTE_TO_TAB: Record<Route, DesktopTab> = { servers: "servers", clients: "harnesses", projects: "projects", addons: "plugins", skills: "skills", settings: "settings" };
+const TAB_TO_ROUTE: Record<string, Route> = { overview: "servers", servers: "servers", harnesses: "clients", activity: "clients", projects: "projects", plugins: "addons", skills: "skills", settings: "settings" };
 const TELEMETRY_TABS: Partial<Record<Route, TelemetryTab>> = { servers: "servers", projects: "projects", addons: "plugins", settings: "settings" };
 
 /**
@@ -57,9 +63,11 @@ export function NavigationProvider({ children, initialRoute = "servers" }: { chi
   const [projectSelection, setProjectSelection] = useState<ProjectSelection | null>(null);
   const [focusInstalledAddons, setFocusInstalledAddons] = useState(false);
   const [intent, setIntent] = useState<Intent | null>(null);
+  const [routeDirty, setRouteDirty] = useState(false);
+  const [pending, setPending] = useState<{ route: Route; serverName: string | null; focusInstalled: boolean } | null>(null);
   const navigated = useRef(false);
 
-  const go = useCallback((next: Route, selectedServer: string | null = null) => {
+  const applyRoute = useCallback((next: Route, selectedServer: string | null = null) => {
     navigated.current = true;
     setRoute(next);
     setServerName(selectedServer);
@@ -68,6 +76,23 @@ export function NavigationProvider({ children, initialRoute = "servers" }: { chi
     if (telemetryTab) void api().telemetry.captureTabViewed(telemetryTab).catch(() => {});
     void api().settings.update({ activeTab: ROUTE_TO_TAB[next] }).catch(() => {});
   }, []);
+
+  const go = useCallback((next: Route, selectedServer: string | null = null, focusInstalled = false) => {
+    if (routeDirty && next !== route) {
+      setPending({ route: next, serverName: selectedServer, focusInstalled });
+      return;
+    }
+    applyRoute(next, selectedServer);
+  }, [applyRoute, route, routeDirty]);
+
+  const confirmRouteChange = useCallback(() => {
+    if (!pending) return;
+    const { route: next, serverName: selectedServer, focusInstalled } = pending;
+    setPending(null);
+    setRouteDirty(false);
+    applyRoute(next, selectedServer);
+    if (focusInstalled) setFocusInstalledAddons(true);
+  }, [applyRoute, pending]);
 
   // Restore the last tab once.
   useEffect(() => {
@@ -95,25 +120,35 @@ export function NavigationProvider({ children, initialRoute = "servers" }: { chi
     projectSelection,
     focusInstalledAddons,
     intent,
+    pendingRoute: pending?.route ?? null,
     go,
     openServer: (name) => {
-      navigated.current = true;
       if (route !== "servers") go("servers", name);
-      else setServerName(name);
+      else {
+        navigated.current = true;
+        setServerName(name);
+      }
     },
     openProject: (path, pendingName) => setProjectSelection(path === null ? null : { path, pendingName }),
     confirmProject: (path) => setProjectSelection((current) =>
       current?.path === path && current.pendingName !== undefined ? { path } : current
     ),
     openInstalledAddons: () => {
+      if (routeDirty && route !== "addons") {
+        setPending({ route: "addons", serverName: null, focusInstalled: true });
+        return;
+      }
       navigated.current = true;
       setRoute("addons");
       setServerName(null);
       setFocusInstalledAddons(true);
     },
     request: (next) => setIntent(next),
-    clearIntent: () => setIntent(null)
-  }), [route, serverName, projectSelection, focusInstalledAddons, intent, go]);
+    clearIntent: () => setIntent(null),
+    setRouteDirty,
+    confirmRouteChange,
+    cancelRouteChange: () => setPending(null)
+  }), [route, serverName, projectSelection, focusInstalledAddons, intent, pending, go, applyRoute, routeDirty, confirmRouteChange]);
 
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
 }
