@@ -21,6 +21,18 @@ function DashboardFixture() {
   );
 }
 
+function IntentNavigationFixture() {
+  const { setRouteDirty, cancelRouteChange, confirmRouteChange, intent, pendingRoute, go } = useNavigation();
+  return <>
+    <button onClick={() => go("skills")}>Open Skills</button>
+    <button onClick={() => setRouteDirty(true)}>Mark dirty</button>
+    <button onClick={cancelRouteChange}>Keep editing</button>
+    <button onClick={confirmRouteChange}>Discard</button>
+    <output>{pendingRoute ?? "none"}</output>
+    <output>{intent?.type ?? "no intent"}</output>
+  </>;
+}
+
 describe("Dashboard navigation", () => {
   beforeEach(() => {
     api = installApi((mock) => {
@@ -29,6 +41,36 @@ describe("Dashboard navigation", () => {
         projects: { "/fixture/work": { name: "Fixture project", path: "/fixture/work" } }
       }));
     });
+  });
+
+  it("drops a tray intent when the user keeps editing after a blocked route change", async () => {
+    let navigate!: Parameters<typeof window.mcpx.app.onNavigate>[0];
+    vi.mocked(window.mcpx.app.onNavigate).mockImplementation((callback) => { navigate = callback; return () => {}; });
+    renderWithProviders(<IntentNavigationFixture />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Skills" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark dirty" }));
+    act(() => navigate("servers:add"));
+    expect(screen.getByText("servers")).toBeInTheDocument();
+    expect(screen.getByText("add-server")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByText("none")).toBeInTheDocument();
+    expect(screen.getByText("no intent")).toBeInTheDocument();
+  });
+
+  it.each([
+    { navigation: "servers:add", intent: "add-server" },
+    { navigation: "servers:auth:fixture-server", intent: "sign-in" }
+  ])("preserves the $intent tray intent when the user discards edits", async ({ navigation, intent }) => {
+    let navigate!: Parameters<typeof window.mcpx.app.onNavigate>[0];
+    vi.mocked(window.mcpx.app.onNavigate).mockImplementation((callback) => { navigate = callback; return () => {}; });
+    renderWithProviders(<IntentNavigationFixture />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Skills" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark dirty" }));
+    act(() => navigate(navigation));
+    expect(screen.getByText(intent)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByText("none")).toBeInTheDocument();
+    expect(screen.getByText(intent)).toBeInTheDocument();
   });
 
   it.each([

@@ -1,4 +1,4 @@
-export type DesktopTab = "overview" | "harnesses" | "activity" | "servers" | "projects" | "plugins" | "settings";
+export type DesktopTab = "overview" | "harnesses" | "activity" | "servers" | "projects" | "plugins" | "skills" | "settings";
 
 export interface DesktopSettings {
   autoUpdateEnabled: boolean;

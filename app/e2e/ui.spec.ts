@@ -8,10 +8,15 @@ test.describe("dashboard UI", () => {
       await goTo(window, "Clients");
       await expect(window.getByRole("button", { name: "Sync now" })).toBeVisible();
       await goTo(window, "Add-ons");
-      for (const tab of ["Library", "Skills", "Skill browser", "Sources"]) {
+      for (const tab of ["Library", "Sources"]) {
         await expect(window.getByRole("tab", { name: new RegExp(`^${tab}`) })).toBeVisible();
       }
+      await expect(window.getByRole("tab", { name: /Skills/ })).toHaveCount(0);
       await expect(window.getByRole("button", { name: "Import / export environment" })).toBeVisible();
+      await goTo(window, "Skills");
+      for (const tab of ["Skills", "Skill browser"]) {
+        await expect(window.getByRole("tab", { name: new RegExp(`^${tab}`) })).toBeVisible();
+      }
       await goTo(window, "Projects");
       await expect(window.getByRole("button", { name: "Add project" }).first()).toBeVisible();
       await goTo(window, "Settings");

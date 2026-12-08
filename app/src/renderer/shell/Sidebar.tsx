@@ -1,4 +1,4 @@
-import { Blocks, FolderGit2, Laptop, Server, Settings, type LucideIcon } from "lucide-react";
+import { Blocks, FolderGit2, Laptop, NotebookPen, Server, Settings, type LucideIcon } from "lucide-react";
 import type { Platform } from "../lib/api";
 import { needsAttention } from "../lib/domain";
 import { useServers } from "../hooks/useServers";
@@ -16,6 +16,7 @@ const PRIMARY: NavItem[] = [
   { route: "servers", label: "Servers", icon: Server },
   { route: "clients", label: "Clients", icon: Laptop },
   { route: "addons", label: "Add-ons", icon: Blocks },
+  { route: "skills", label: "Skills", icon: NotebookPen },
   { route: "projects", label: "Projects", icon: FolderGit2 }
 ];
 

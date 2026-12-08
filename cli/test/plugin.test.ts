@@ -3,7 +3,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { execFileSync } from "node:child_process";
 import { PluginCache } from "../src/core/plugin-cache.js";
+import { getPluginCacheRoot } from "../src/core/paths.js";
 import { PluginDataManager } from "../src/core/plugin-data.js";
 import { PluginLifecycle } from "../src/core/plugin-lifecycle.js";
 import { PluginManager, resetPluginProjectOverride, setPluginProjectOverride } from "../src/core/plugin-manager.js";
@@ -147,6 +149,83 @@ describe("plugin cache", () => {
     // Verify cache hit is idempotent
     const cached2 = await cache.fetch(source, "test-plugin");
     expect(cached2.root).toBe(cached.root);
+  });
+
+  it("reuses an npm cache entry keyed by its resolved integrity without invoking npm", async () => {
+    const cache = new PluginCache();
+    const source = parseSource("npm:fake@1.0.0");
+    // Real npm integrity values contain "/" and "+", so the cache key must be
+    // derived rather than using the identity as a path segment.
+    const identity = "npm-1.0.0-sha512-abc+/def==";
+    source.resolvedSha = identity;
+    const cacheKey = `npm-${crypto.createHash("sha256").update(identity).digest("hex")}`;
+    const destDir = path.join(getPluginCacheRoot(), "npm_fake", cacheKey);
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.writeFileSync(path.join(destDir, "SKILL.md"), "---\nname: fake\ndescription: Fake\n---\nBody");
+
+    // Any npm invocation now fails: a cache-key mismatch would fall through to
+    // `npm pack` instead of reusing this unpacked entry.
+    const oldPath = process.env.PATH;
+    const oldWinPath = process.env.Path;
+    const emptyPath = path.join(env.root, "empty-path");
+    fs.mkdirSync(emptyPath, { recursive: true });
+    process.env.PATH = emptyPath;
+    process.env.Path = emptyPath;
+    try {
+      const cached = await cache.fetch(source, "fake");
+      expect(cached.root).toBe(destDir);
+      expect(cached.sha).toBe(identity);
+      expect(fs.readFileSync(path.join(cached.root, "SKILL.md"), "utf8")).toContain("name: fake");
+    } finally {
+      if (oldPath === undefined) delete process.env.PATH;
+      else process.env.PATH = oldPath;
+      if (oldWinPath === undefined) delete process.env.Path;
+      else process.env.Path = oldWinPath;
+    }
+  });
+
+  it.each([
+    { version: "1.0.0-beta.1", integrity: "sha512-fixture+/=" },
+    { version: "1.0.0", integrity: undefined }
+  ])("fetches npm packages with version $version and integrity $integrity", async ({ version, integrity }) => {
+    const packageRoot = path.join(env.root, "package");
+    fs.mkdirSync(packageRoot, { recursive: true });
+    fs.writeFileSync(path.join(packageRoot, "SKILL.md"), "fixture skill");
+    const archive = path.join(env.root, "fixture.tgz");
+    execFileSync("tar", ["-czf", archive, "-C", packageRoot, "."]);
+
+    const bin = path.join(env.root, "bin");
+    fs.mkdirSync(bin);
+    const npm = path.join(bin, "npm");
+    fs.writeFileSync(npm, `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '%s\\n' '${JSON.stringify({ version, dist: integrity ? { integrity } : {} })}'
+else
+  dest=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--pack-destination" ]; then shift; dest="$1"; fi
+    shift
+  done
+  cp "$FIXTURE_TGZ" "$dest/fake.tgz"
+  printf '%s\\n' '${JSON.stringify([{ filename: "fake.tgz", version, integrity }])}'
+fi
+`);
+    fs.chmodSync(npm, 0o755);
+    const oldPath = process.env.PATH;
+    const oldPathAlt = process.env.Path;
+    const oldArchive = process.env.FIXTURE_TGZ;
+    process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ""}`;
+    process.env.Path = process.env.PATH;
+    process.env.FIXTURE_TGZ = archive;
+    try {
+      const source = parseSource("npm:fixture-package");
+      const result = await new PluginCache().fetch(source, "fixture");
+      expect(fs.readFileSync(path.join(result.root, "SKILL.md"), "utf8")).toBe("fixture skill");
+    } finally {
+      if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+      if (oldPathAlt === undefined) delete process.env.Path; else process.env.Path = oldPathAlt;
+      if (oldArchive === undefined) delete process.env.FIXTURE_TGZ; else process.env.FIXTURE_TGZ = oldArchive;
+    }
   });
 
   it("keeps a local cache directory short when the source path is long", async () => {

@@ -18,8 +18,7 @@ test("installs and customizes a complete standard Agent Skill without vendor for
   writeFileSync(join(skillRoot, "references/checklist.md"), "Check correctness and tests.");
   try {
     await withDashboard(async ({ window, sandbox }) => {
-      await goTo(window, "Add-ons");
-      await openTab(window, "Skills");
+      await goTo(window, "Skills");
       await window.getByRole("button", { name: "Install…" }).first().click();
       const dialog = window.getByRole("dialog", { name: "Install a skill" });
       await dialog.getByRole("textbox", { name: "Source" }).fill(skillRoot);
@@ -39,8 +38,7 @@ test("installs and customizes a complete standard Agent Skill without vendor for
 test("rejects invalid skill names inline", async () => {
   test.setTimeout(60_000);
   await withDashboard(async ({ window }) => {
-    await goTo(window, "Add-ons");
-    await openTab(window, "Skills");
+    await goTo(window, "Skills");
     await window.getByRole("button", { name: "New skill" }).first().click();
     const dialog = window.getByRole("dialog", { name: "New skill" });
     await dialog.getByRole("textbox", { name: "Name" }).fill("Bad_Name!");
