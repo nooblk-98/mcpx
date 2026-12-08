@@ -1,6 +1,6 @@
 {
   "name": "mcpx-desktop",
-  "version": "0.1.3",
+  "version": "0.1.129",
   "private": true,
   "packageManager": "bun@1.4.0",
   "description": "mcpx desktop app",
