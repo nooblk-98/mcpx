@@ -84,7 +84,7 @@ export class PluginCache {
       const { stdout } = await execFileAsync("npm", ["view", spec, "version", "dist.integrity", "--json"], { timeout: 30000 });
       const metadata = JSON.parse(stdout) as { version?: string; dist?: { integrity?: string }; "dist.integrity"?: string };
       if (!metadata.version) throw new Error(`Could not resolve npm package ${spec}`);
-      return `npm-${metadata.version}-${metadata.dist?.integrity ?? metadata["dist.integrity"] ?? "unverified"}`;
+      return formatNpmIdentity(metadata.version, metadata.dist?.integrity ?? metadata["dist.integrity"] ?? "unverified");
     }
 
     throw new Error(`Cannot resolve SHA for source type: ${source.type}`);
@@ -104,126 +104,151 @@ export class PluginCache {
     ensureDir(srcDir);
 
     if (source.type === "github" || source.type === "git" || source.type === "git-subdir") {
-      const remote = source.type === "github"
-        ? `https://github.com/${source.original.replace(/^github\.com\//, "").split("@")[0]}.git`
-        : source.original;
-      const target = source.resolvedSha || source.ref || "HEAD";
-      const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
-      try {
-        await execFileAsync("git", ["init"], { cwd: tmpDir, timeout: 10000 });
-        await execFileAsync("git", ["remote", "add", "origin", remote], { cwd: tmpDir, timeout: 10000 });
-        await execFileAsync("git", ["fetch", "--depth", "1", "origin", target], {
-          cwd: tmpDir,
-          timeout: 60000,
-        });
-        await execFileAsync("git", ["checkout", "--detach", "FETCH_HEAD"], { cwd: tmpDir, timeout: 10000 });
-        const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], {
-          cwd: tmpDir,
-          timeout: 10000,
-        });
-        const actualSha = stdout.trim();
-        removeTree(path.join(tmpDir, ".git"));
-
-        const finalDest = this.shaDir(srcDir, actualSha);
-        if (fs.existsSync(finalDest)) {
-          removeTree(tmpDir);
-          this.updateRef(srcDir, actualSha);
-          return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
-        }
-
-        if (source.type === "git-subdir") {
-          if (!source.path) throw new Error("git-subdir source is missing a path");
-          const subdir = path.resolve(tmpDir, source.path);
-          if (!subdir.startsWith(path.resolve(tmpDir) + path.sep) || !fs.existsSync(subdir)) {
-            throw new Error(`Plugin subdirectory not found: ${source.path}`);
-          }
-          try {
-            fs.renameSync(subdir, finalDest);
-          } catch (error) {
-            if (!fs.existsSync(finalDest)) throw error;
-          }
-          removeTree(tmpDir);
-        } else {
-          try {
-            fs.renameSync(tmpDir, finalDest);
-          } catch (error) {
-            if (!fs.existsSync(finalDest)) throw error;
-            return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
-          }
-        }
-        this.updateRef(srcDir, actualSha);
-        return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
-      } catch (e) {
-        // Best-effort cleanup: a failed delete must not hide the real error.
-        try { if (fs.existsSync(tmpDir)) removeTree(tmpDir); } catch { /* leave it for the OS */ }
-        throw e;
-      }
+      return this.fetchGit(source, pluginName, sha, srcDir);
     }
 
     if (source.type === "local") {
-      const resolved = path.resolve(source.original);
-      if (!fs.existsSync(resolved)) {
-        throw new Error(`Local path not found: ${resolved}`);
-      }
-      // Copy into a temp directory first so a failed copy never looks like a
-      // complete cache entry to the next fetch.
-      const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
-      try {
-        copyDirSync(resolved, tmpDir);
-        try {
-          fs.renameSync(tmpDir, destDir);
-        } catch (error) {
-          if (!fs.existsSync(destDir)) throw error;
-          removeTree(tmpDir);
-        }
-        this.updateRef(srcDir, sha);
-        return { source: source.original, name: pluginName, sha, root: destDir };
-      } catch (e) {
-        try { if (fs.existsSync(tmpDir)) removeTree(tmpDir); } catch { /* leave it for the OS */ }
-        throw e;
-      }
+      return this.fetchLocal(source, pluginName, sha, srcDir);
     }
 
     if (source.type === "npm") {
-      const pkg = source.packageName ?? source.original.replace(/^npm:/, "").replace(source.ref ? `@${source.ref}` : "", "");
-      const integrityStart = sha.lastIndexOf("-sha");
-      const resolved = sha.startsWith("npm-")
-        ? [sha, sha.slice(4, integrityStart > 4 ? integrityStart : sha.lastIndexOf("-unverified")), integrityStart > 4 ? sha.slice(integrityStart + 1) : "unverified"]
-        : null;
-      if (resolved && (!resolved[1] || !resolved[2])) throw new Error(`Invalid resolved npm package identity: ${sha}`);
-      const spec = resolved ? `${pkg}@${resolved[1]}` : source.ref ? `${pkg}@${source.ref}` : pkg;
-      const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
-      try {
-        const { stdout } = await execFileAsync("npm", ["pack", spec, "--ignore-scripts", "--json", "--pack-destination", tmpDir], { timeout: 120000 });
-        const packed = JSON.parse(stdout) as Array<{ filename?: string; version?: string; integrity?: string }>;
-        const filename = packed[0]?.filename;
-        if (!filename) throw new Error(`npm did not produce an archive for ${spec}`);
-        if (resolved && (packed[0]?.version !== resolved[1] || (resolved[2] !== "unverified" && packed[0]?.integrity !== resolved[2]))) {
-          throw new Error(`npm package ${spec} changed while it was being fetched`);
-        }
-        const archive = path.join(tmpDir, filename);
-        const actualSha = sha;
-        const finalDest = this.shaDir(srcDir, actualSha);
-        if (!fs.existsSync(finalDest)) {
-          // Extract into the pack temp directory, then move the finished tree
-          // into place: a failed tar must not leave a partial cache hit.
-          const extractDir = path.join(tmpDir, "extract");
-          ensureDir(extractDir);
-          await execFileAsync("tar", ["-xzf", archive, "--strip-components=1", "-C", extractDir], { timeout: 30000 });
-          try {
-            fs.renameSync(extractDir, finalDest);
-          } catch (error) {
-            if (!fs.existsSync(finalDest)) throw error;
-          }
-        }
-        this.updateRef(srcDir, actualSha);
-        return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
+      return this.fetchNpm(source, pluginName, sha, srcDir);
     }
 
     throw new Error(`Cannot fetch source type: ${source.type}`);
+  }
+
+  private async fetchGit(
+    source: PluginSource,
+    pluginName: string,
+    sha: string,
+    srcDir: string
+  ): Promise<CachedPlugin> {
+    const remote = source.type === "github"
+      ? `https://github.com/${source.original.replace(/^github\.com\//, "").split("@")[0]}.git`
+      : source.original;
+    const target = source.resolvedSha || source.ref || "HEAD";
+    const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
+    try {
+      await execFileAsync("git", ["init"], { cwd: tmpDir, timeout: 10000 });
+      await execFileAsync("git", ["remote", "add", "origin", remote], { cwd: tmpDir, timeout: 10000 });
+      await execFileAsync("git", ["fetch", "--depth", "1", "origin", target], {
+        cwd: tmpDir,
+        timeout: 60000,
+      });
+      await execFileAsync("git", ["checkout", "--detach", "FETCH_HEAD"], { cwd: tmpDir, timeout: 10000 });
+      const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], {
+        cwd: tmpDir,
+        timeout: 10000,
+      });
+      const actualSha = stdout.trim();
+      removeTree(path.join(tmpDir, ".git"));
+
+      const finalDest = this.shaDir(srcDir, actualSha);
+      if (fs.existsSync(finalDest)) {
+        removeTree(tmpDir);
+        this.updateRef(srcDir, actualSha);
+        return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
+      }
+
+      if (source.type === "git-subdir") {
+        if (!source.path) throw new Error("git-subdir source is missing a path");
+        const subdir = path.resolve(tmpDir, source.path);
+        if (!subdir.startsWith(path.resolve(tmpDir) + path.sep) || !fs.existsSync(subdir)) {
+          throw new Error(`Plugin subdirectory not found: ${source.path}`);
+        }
+        try {
+          fs.renameSync(subdir, finalDest);
+        } catch (error) {
+          if (!fs.existsSync(finalDest)) throw error;
+        }
+        removeTree(tmpDir);
+      } else {
+        try {
+          fs.renameSync(tmpDir, finalDest);
+        } catch (error) {
+          if (!fs.existsSync(finalDest)) throw error;
+          return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
+        }
+      }
+      this.updateRef(srcDir, actualSha);
+      return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
+    } catch (e) {
+      // Best-effort cleanup: a failed delete must not hide the real error.
+      try { if (fs.existsSync(tmpDir)) removeTree(tmpDir); } catch { /* leave it for the OS */ }
+      throw e;
+    }
+  }
+
+  private async fetchLocal(
+    source: PluginSource,
+    pluginName: string,
+    sha: string,
+    srcDir: string
+  ): Promise<CachedPlugin> {
+    const resolved = path.resolve(source.original);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Local path not found: ${resolved}`);
+    }
+    const destDir = this.shaDir(srcDir, sha);
+    // Copy into a temp directory first so a failed copy never looks like a
+    // complete cache entry to the next fetch.
+    const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
+    try {
+      copyDirSync(resolved, tmpDir);
+      try {
+        fs.renameSync(tmpDir, destDir);
+      } catch (error) {
+        if (!fs.existsSync(destDir)) throw error;
+        removeTree(tmpDir);
+      }
+      this.updateRef(srcDir, sha);
+      return { source: source.original, name: pluginName, sha, root: destDir };
+    } catch (e) {
+      try { if (fs.existsSync(tmpDir)) removeTree(tmpDir); } catch { /* leave it for the OS */ }
+      throw e;
+    }
+  }
+
+  private async fetchNpm(
+    source: PluginSource,
+    pluginName: string,
+    sha: string,
+    srcDir: string
+  ): Promise<CachedPlugin> {
+    const pkg = source.packageName ?? source.original.replace(/^npm:/, "").replace(source.ref ? `@${source.ref}` : "", "");
+    const resolved = sha.startsWith("npm-") ? parseNpmIdentity(sha) : null;
+    if (sha.startsWith("npm-") && !resolved) throw new Error(`Invalid resolved npm package identity: ${sha}`);
+    const spec = resolved ? `${pkg}@${resolved.version}` : source.ref ? `${pkg}@${source.ref}` : pkg;
+    const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
+    try {
+      const { stdout } = await execFileAsync("npm", ["pack", spec, "--ignore-scripts", "--json", "--pack-destination", tmpDir], { timeout: 120000 });
+      const packed = JSON.parse(stdout) as Array<{ filename?: string; version?: string; integrity?: string }>;
+      const filename = packed[0]?.filename;
+      if (!filename) throw new Error(`npm did not produce an archive for ${spec}`);
+      if (resolved && (packed[0]?.version !== resolved.version || (resolved.integrity !== "unverified" && packed[0]?.integrity !== resolved.integrity))) {
+        throw new Error(`npm package ${spec} changed while it was being fetched`);
+      }
+      const archive = path.join(tmpDir, filename);
+      const actualSha = sha;
+      const finalDest = this.shaDir(srcDir, actualSha);
+      if (!fs.existsSync(finalDest)) {
+        // Extract into the pack temp directory, then move the finished tree
+        // into place: a failed tar must not leave a partial cache hit.
+        const extractDir = path.join(tmpDir, "extract");
+        ensureDir(extractDir);
+        await execFileAsync("tar", ["-xzf", archive, "--strip-components=1", "-C", extractDir], { timeout: 30000 });
+        try {
+          fs.renameSync(extractDir, finalDest);
+        } catch (error) {
+          if (!fs.existsSync(finalDest)) throw error;
+        }
+      }
+      this.updateRef(srcDir, actualSha);
+      return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   }
 
   private updateRef(srcDir: string, sha: string): void {
@@ -252,14 +277,6 @@ export class PluginCache {
           if (entry === "ref.json") continue;
           const shaDir = path.join(srcDir, entry);
           if (!fs.statSync(shaDir).isDirectory()) continue;
-          const refs: Record<string, string> = {};
-          if (fs.existsSync(this.refPath(srcDir))) {
-            try {
-              Object.assign(refs, JSON.parse(fs.readFileSync(this.refPath(srcDir), "utf8")));
-            } catch {
-              // ignore
-            }
-          }
           results.push({
             source: dir,
             name: entry,
@@ -288,6 +305,20 @@ export class PluginCache {
       fs.rmSync(srcDir, { recursive: true, force: true });
     }
   }
+}
+
+export function formatNpmIdentity(version: string, integrity: string): string {
+  return `npm-${version}-${integrity}`;
+}
+
+export function parseNpmIdentity(identity: string): { version: string; integrity: string } | null {
+  if (!identity.startsWith("npm-")) return null;
+  const integrityStart = identity.lastIndexOf("-sha");
+  const versionEnd = integrityStart > 4 ? integrityStart : identity.lastIndexOf("-unverified");
+  const version = identity.slice(4, versionEnd);
+  const integrity = integrityStart > 4 ? identity.slice(integrityStart + 1) : "unverified";
+  if (!version || !integrity) return null;
+  return { version, integrity };
 }
 
 function computeTreeHash(dir: string): string {

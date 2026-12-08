@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { PluginCache } from "../src/core/plugin-cache.js";
+import { PluginCache, formatNpmIdentity, parseNpmIdentity } from "../src/core/plugin-cache.js";
 import { getPluginCacheRoot } from "../src/core/paths.js";
 import { PluginDataManager } from "../src/core/plugin-data.js";
 import { PluginLifecycle } from "../src/core/plugin-lifecycle.js";
@@ -319,6 +319,21 @@ exit 1
       if (originalFixture === undefined) delete process.env.FIXTURE_DIR; else process.env.FIXTURE_DIR = originalFixture;
       if (originalMarker === undefined) delete process.env.FIXTURE_MARKER; else process.env.FIXTURE_MARKER = originalMarker;
     }
+  });
+
+  it("round-trips npm identities without changing the stored format", () => {
+    const cases = [
+      { version: "1.0.0", integrity: "sha512-abc+/def==" },
+      { version: "1.0.0-beta.1", integrity: "sha512-fixture+/=" },
+      { version: "2.0.0-rc.1", integrity: "unverified" }
+    ];
+    for (const { version, integrity } of cases) {
+      const identity = formatNpmIdentity(version, integrity);
+      expect(identity).toBe(`npm-${version}-${integrity}`);
+      expect(parseNpmIdentity(identity)).toEqual({ version, integrity });
+    }
+    expect(parseNpmIdentity("sha512-not-npm")).toBeNull();
+    expect(parseNpmIdentity("npm-")).toBeNull();
   });
 
   it("keeps a local cache directory short when the source path is long", async () => {
