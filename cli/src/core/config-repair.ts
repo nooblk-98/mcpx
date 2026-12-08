@@ -1,14 +1,6 @@
 import type { McpxConfig, UpstreamServerSpec } from "../types.js";
+import { isHttpUrl } from "../util/http.js";
 import { tokenizeCommandLine } from "./add-command.js";
-
-function isHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 function isClientInternalCommand(command: string): boolean {
   return /\.app\/Contents\//.test(command) && !/mcpx(?:-dev)?\.app\/Contents\//.test(command);
