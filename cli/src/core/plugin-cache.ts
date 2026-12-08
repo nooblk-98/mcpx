@@ -165,10 +165,23 @@ export class PluginCache {
       if (!fs.existsSync(resolved)) {
         throw new Error(`Local path not found: ${resolved}`);
       }
-      // Copy local directory to cache
-      copyDirSync(resolved, destDir);
-      this.updateRef(srcDir, sha);
-      return { source: source.original, name: pluginName, sha, root: destDir };
+      // Copy into a temp directory first so a failed copy never looks like a
+      // complete cache entry to the next fetch.
+      const tmpDir = fs.mkdtempSync(path.join(this.cacheRoot, TMP_PREFIX));
+      try {
+        copyDirSync(resolved, tmpDir);
+        try {
+          fs.renameSync(tmpDir, destDir);
+        } catch (error) {
+          if (!fs.existsSync(destDir)) throw error;
+          removeTree(tmpDir);
+        }
+        this.updateRef(srcDir, sha);
+        return { source: source.original, name: pluginName, sha, root: destDir };
+      } catch (e) {
+        try { if (fs.existsSync(tmpDir)) removeTree(tmpDir); } catch { /* leave it for the OS */ }
+        throw e;
+      }
     }
 
     if (source.type === "npm") {
@@ -192,8 +205,16 @@ export class PluginCache {
         const actualSha = sha;
         const finalDest = this.shaDir(srcDir, actualSha);
         if (!fs.existsSync(finalDest)) {
-          ensureDir(finalDest);
-          await execFileAsync("tar", ["-xzf", archive, "--strip-components=1", "-C", finalDest], { timeout: 30000 });
+          // Extract into the pack temp directory, then move the finished tree
+          // into place: a failed tar must not leave a partial cache hit.
+          const extractDir = path.join(tmpDir, "extract");
+          ensureDir(extractDir);
+          await execFileAsync("tar", ["-xzf", archive, "--strip-components=1", "-C", extractDir], { timeout: 30000 });
+          try {
+            fs.renameSync(extractDir, finalDest);
+          } catch (error) {
+            if (!fs.existsSync(finalDest)) throw error;
+          }
         }
         this.updateRef(srcDir, actualSha);
         return { source: source.original, name: pluginName, sha: actualSha, root: finalDest };
