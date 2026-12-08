@@ -1,9 +1,10 @@
 /**
  * Typed request/response shapes for every invoke channel in IPC.
  *
- * This file is type-only so the sandboxed preload can import it without
- * pulling in runtime dependencies. Handlers validate their arguments at
- * runtime with the matching schemas in `ipc-schemas.ts`.
+ * This file is type-only, apart from the exported tab lists, so the sandboxed
+ * preload can import it without pulling in runtime dependencies. Handlers
+ * validate their arguments at runtime with the matching schemas in
+ * `ipc-schemas.ts`.
  */
 import type {
   AdoptionPlan,
@@ -171,7 +172,9 @@ export interface UpdateCheckResult {
 export type OpenDashboardRequest = { route?: DashboardOpenRoute; serverName?: never } | DashboardServerSelection;
 
 /** Tabs the anonymous desktop_tab_viewed event may report. */
-export type TelemetryTab = "servers" | "projects" | "plugins" | "settings";
+export const TELEMETRY_TABS = ["servers", "projects", "plugins", "settings"] as const;
+
+export type TelemetryTab = (typeof TELEMETRY_TABS)[number];
 
 type Ok<T extends object = object> = T & { success: true };
 
