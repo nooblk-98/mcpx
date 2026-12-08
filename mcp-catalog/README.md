@@ -26,10 +26,10 @@ source is enabled by default and can be turned off in **Add-ons → Sources**.
 }
 ```
 
-`id`, `name` and `url` are required. `icon` is an optional
+`id`, `name` and `url` are required (except for local commands, below). `icon` is an optional
 [thesvg.org](https://thesvg.org) slug (the name in
-`https://thesvg.org/icons/<slug>/default.svg`). Only remote (Streamable HTTP or SSE)
-servers are listed; servers that need sign-in prompt for it after install.
+`https://thesvg.org/icons/<slug>/default.svg`). Remote (Streamable HTTP or SSE)
+servers that need sign-in prompt for it after install.
 
 For self-hosted servers with no shared address (like n8n), set `url` to an
 example URL with the right path and add `hostPrompt`, the label of the field
@@ -43,6 +43,18 @@ Install then uses their address with the example's path, for example
 `n8n.acme.com` becomes `https://n8n.acme.com/mcp-server/http`. Older mcpx
 versions ignore `hostPrompt`. An entry that isn't valid is skipped; the rest
 of the catalog still loads.
+
+A server that only runs locally has `command` and optional `args` instead of
+`url`:
+
+```json
+{ "id": "openmausbot", "name": "OpenMausBot", "command": "openmausbot", "args": ["mcp"] }
+```
+
+Because installing one runs a program on the person's computer, the app reads
+command entries **only from the catalog copy bundled at build time**. They are
+ignored in the downloaded catalog and in added sources, so a new one reaches
+people with the next app release.
 
 To add your own collection, host a file in this format anywhere reachable over
 HTTPS and add its URL under **Add-ons → Sources**.

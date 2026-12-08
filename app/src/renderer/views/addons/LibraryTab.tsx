@@ -31,6 +31,10 @@ export function urlForHost(template: string, host: string): string {
   return `${base.origin}${prefix}${path.pathname}${path.search}`;
 }
 
+function commandLine(command: string, args: string[] = []): string {
+  return [command, ...args].join(" ");
+}
+
 function uniqueName(base: string, existing: string[]): string {
   if (!existing.includes(base)) return base;
   let index = 2;
@@ -54,6 +58,10 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
   }, [servers]);
   const names = servers.map((server) => server.name);
   const installedAs = (entry: McpLibraryEntry) => {
+    if (!entry.url) {
+      const wanted = commandLine(entry.command!, entry.args);
+      return servers.find((server) => server.spec?.transport === "stdio" && commandLine(server.spec.command, server.spec.args) === wanted)?.name;
+    }
     if (!entry.hostPrompt) return installed.get(normalize(entry.url));
     // Self-hosted: any server whose URL ends with the entry's path.
     const path = normalize(new URL(entry.url).pathname);
@@ -64,7 +72,7 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
   const entries = library.data?.entries ?? [];
   const needle = query.trim().toLowerCase();
   const visible = needle
-    ? entries.filter((entry) => [entry.name, entry.id, entry.description, entry.category, entry.url]
+    ? entries.filter((entry) => [entry.name, entry.id, entry.description, entry.category, entry.url, entry.command]
       .some((field) => field?.toLowerCase().includes(needle)))
     : entries;
   const failing = (library.data?.sources ?? []).filter((source) => source.enabled && source.error);
@@ -72,7 +80,7 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
   return (
     <div className="view-stack">
       <p className="text-muted">
-        Ready-to-use remote MCP servers from your library sources. Install one and every AI app mcpx manages can use it.
+        Ready-to-use MCP servers from your library sources. Install one and every AI app mcpx manages can use it.
       </p>
       <div className="toolbar">
         <Input
@@ -120,7 +128,7 @@ export function LibraryTab({ onManageSources }: { onManageSources: () => void })
           <p className="visually-hidden" role="status">{plural(visible.length, "server")}</p>
           <List label="MCP library">
             {visible.map((entry) => (
-              <LibraryRow key={entry.url} entry={entry} installedAs={installedAs(entry)} names={names} />
+              <LibraryRow key={entry.url ?? entry.id} entry={entry} installedAs={installedAs(entry)} names={names} />
             ))}
           </List>
         </>
@@ -135,10 +143,13 @@ function LibraryRow({ entry, installedAs, names }: { entry: McpLibraryEntry; ins
   const [asking, setAsking] = useState(false);
   const [host, setHost] = useState("");
 
+  const target = entry.url ?? commandLine(entry.command!, entry.args);
   const install = useMutation(async () => {
-    const url = entry.hostPrompt ? urlForHost(entry.url, host) : entry.url;
+    const spec = entry.url
+      ? { transport: "http" as const, url: entry.hostPrompt ? urlForHost(entry.url, host) : entry.url }
+      : { transport: "stdio" as const, command: entry.command!, args: entry.args };
     const name = uniqueName(entry.id, names);
-    const result = await api().servers.add({ name, spec: { transport: "http", url } });
+    const result = await api().servers.add({ name, spec });
     setAsking(false);
     await refreshStatus();
     if (result.authRequired) {
@@ -153,7 +164,7 @@ function LibraryRow({ entry, installedAs, names }: { entry: McpLibraryEntry; ins
     <ListRow
       leading={<BrandIcon name={entry.id} target={entry.url} fallback={Globe} />}
       title={<>{entry.name}{entry.category && <Badge>{entry.category}</Badge>}</>}
-      subtitle={entry.hostPrompt ? (entry.description ?? "Self-hosted: you'll enter your own address.") : entry.description ? `${entry.description} · ${entry.url}` : entry.url}
+      subtitle={entry.hostPrompt ? (entry.description ?? "Self-hosted: you'll enter your own address.") : entry.description ? `${entry.description} · ${target}` : target}
       trailing={installedAs ? (
         <Button size="sm" icon={Check} onClick={() => openServer(installedAs)}>Added</Button>
       ) : entry.hostPrompt && !asking ? (
@@ -172,7 +183,7 @@ function LibraryRow({ entry, installedAs, names }: { entry: McpLibraryEntry; ins
         >
           <Input
             label={entry.hostPrompt}
-            placeholder={new URL(entry.url).host}
+            placeholder={new URL(entry.url!).host}
             value={host}
             autoFocus
             onChange={(event) => setHost(event.target.value)}

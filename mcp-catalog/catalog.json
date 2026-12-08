@@ -51,6 +51,7 @@
     {"id": "neon", "name": "Neon", "description": "Manage Neon serverless Postgres projects, branches and queries.", "category": "Databases", "url": "https://mcp.neon.tech/mcp", "icon": "neon"},
     {"id": "netlify", "name": "Netlify", "description": "Create, deploy and manage Netlify sites.", "category": "Cloud", "url": "https://netlify-mcp.netlify.app/mcp", "icon": "netlify"},
     {"id": "notion", "name": "Notion", "description": "Search, read and edit Notion pages and databases.", "category": "Productivity", "url": "https://mcp.notion.com/mcp", "icon": "notion"},
+    {"id": "openmausbot", "name": "OpenMausBot", "description": "Manage OpenMausBot bots, channels and tasks. Needs OpenMausBot running and: npm install -g openmausbot", "category": "Automation", "command": "openmausbot", "args": ["mcp"]},
     {"id": "pagerduty", "name": "PagerDuty", "description": "Incidents, services, schedules and on-call in PagerDuty.", "category": "Observability", "url": "https://mcp.pagerduty.com/mcp", "icon": "pagerduty"},
     {"id": "paypal", "name": "PayPal", "description": "Invoices, orders, payments and disputes in PayPal.", "category": "Payments", "url": "https://mcp.paypal.com/mcp", "icon": "paypal"},
     {"id": "plaid", "name": "Plaid", "description": "Plaid developer dashboard: items, usage and diagnostics.", "category": "Payments", "url": "https://api.dashboard.plaid.com/mcp/sse", "icon": "plaid"},

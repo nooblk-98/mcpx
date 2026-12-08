@@ -4,7 +4,11 @@ export interface McpLibraryEntry {
   name: string;
   description?: string;
   category?: string;
-  url: string;
+  /** Set for remote servers; local ones have `command` instead. */
+  url?: string;
+  /** A program run on this computer. Only the catalog shipped with the app can set it. */
+  command?: string;
+  args?: string[];
   /**
    * Set for self-hosted servers (like n8n): `url` is an example, and Install
    * asks for the person's own address, keeping the URL's path.
