@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { execFileSync } from "node:child_process";
 import { PluginCache } from "../src/core/plugin-cache.js";
 import { getPluginCacheRoot } from "../src/core/paths.js";
 import { PluginDataManager } from "../src/core/plugin-data.js";
@@ -180,6 +181,50 @@ describe("plugin cache", () => {
       else process.env.PATH = oldPath;
       if (oldWinPath === undefined) delete process.env.Path;
       else process.env.Path = oldWinPath;
+    }
+  });
+
+  it.each([
+    { version: "1.0.0-beta.1", integrity: "sha512-fixture+/=" },
+    { version: "1.0.0", integrity: undefined }
+  ])("fetches npm packages with version $version and integrity $integrity", async ({ version, integrity }) => {
+    const packageRoot = path.join(env.root, "package");
+    fs.mkdirSync(packageRoot, { recursive: true });
+    fs.writeFileSync(path.join(packageRoot, "SKILL.md"), "fixture skill");
+    const archive = path.join(env.root, "fixture.tgz");
+    execFileSync("tar", ["-czf", archive, "-C", packageRoot, "."]);
+
+    const bin = path.join(env.root, "bin");
+    fs.mkdirSync(bin);
+    const npm = path.join(bin, "npm");
+    fs.writeFileSync(npm, `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '%s\\n' '${JSON.stringify({ version, dist: integrity ? { integrity } : {} })}'
+else
+  dest=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--pack-destination" ]; then shift; dest="$1"; fi
+    shift
+  done
+  cp "$FIXTURE_TGZ" "$dest/fake.tgz"
+  printf '%s\\n' '${JSON.stringify([{ filename: "fake.tgz", version, integrity }])}'
+fi
+`);
+    fs.chmodSync(npm, 0o755);
+    const oldPath = process.env.PATH;
+    const oldPathAlt = process.env.Path;
+    const oldArchive = process.env.FIXTURE_TGZ;
+    process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ""}`;
+    process.env.Path = process.env.PATH;
+    process.env.FIXTURE_TGZ = archive;
+    try {
+      const source = parseSource("npm:fixture-package");
+      const result = await new PluginCache().fetch(source, "fixture");
+      expect(fs.readFileSync(path.join(result.root, "SKILL.md"), "utf8")).toBe("fixture skill");
+    } finally {
+      if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+      if (oldPathAlt === undefined) delete process.env.Path; else process.env.Path = oldPathAlt;
+      if (oldArchive === undefined) delete process.env.FIXTURE_TGZ; else process.env.FIXTURE_TGZ = oldArchive;
     }
   });
 

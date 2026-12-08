@@ -24,7 +24,10 @@ export function SkillsView() {
 
   const select = (next: Tab) => {
     if (next === tab) return;
-    if (tab === "skills" && dirty) { setPending(next); return; }
+    if (tab === "skills" && dirty) {
+      setPending(next);
+      return;
+    }
     setTab(next);
   };
 
@@ -43,12 +46,43 @@ export function SkillsView() {
     cancelRouteChange();
   };
 
-  return <>
-    <PageHeader title="Skills" description="Manage skills shared with every AI app mcpx manages." />
-    <PageBody><Tabs<Tab> label="Skills" value={tab} onChange={select} items={[{ id: "skills", label: "Skills", count: skills.data?.length }, { id: "browse", label: "Skill browser" }]}>
-      {tab === "skills" && <SkillsTab onDirtyChange={setDirty} initialSkillId={openSkillId} />}
-      {tab === "browse" && <SkillBrowserTab onOpenSkill={(id) => { setOpenSkillId(id); setTab("skills"); }} />}
-    </Tabs></PageBody>
-    <ConfirmDialog open={pending !== null || pendingRoute !== null} title="Discard unsaved changes?" message="Your edits to this skill haven't been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive onConfirm={discard} onCancel={keepEditing} />
-  </>;
+  return (
+    <>
+      <PageHeader
+        title="Skills"
+        description="Manage skills shared with every AI app mcpx manages."
+      />
+      <PageBody>
+        <Tabs<Tab>
+          label="Skills"
+          value={tab}
+          onChange={select}
+          items={[
+            { id: "skills", label: "Skills", count: skills.data?.length },
+            { id: "browse", label: "Skill browser" },
+          ]}
+        >
+          {tab === "skills" && <SkillsTab onDirtyChange={setDirty} initialSkillId={openSkillId} />}
+          {tab === "browse" && (
+            <SkillBrowserTab
+              onOpenSkill={(id) => {
+                setOpenSkillId(id);
+                setTab("skills");
+              }}
+            />
+          )}
+        </Tabs>
+      </PageBody>
+      <ConfirmDialog
+        open={pending !== null || pendingRoute !== null}
+        title="Discard unsaved changes?"
+        message="Your edits to this skill haven't been saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        destructive
+        onConfirm={discard}
+        onCancel={keepEditing}
+      />
+    </>
+  );
 }

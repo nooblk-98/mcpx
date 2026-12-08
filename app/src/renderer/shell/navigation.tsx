@@ -111,8 +111,8 @@ export function NavigationProvider({ children, initialRoute = "servers" }: { chi
     const parsed = parseNavigation(raw);
     if (!parsed) return;
     go(parsed.route, parsed.serverName);
-    if (parsed.intent) setIntent(parsed.intent);
-  }), [go]);
+    if (parsed.intent && !(routeDirty && parsed.route !== route)) setIntent(parsed.intent);
+  }), [go, routeDirty, route]);
 
   const value = useMemo<NavigationState>(() => ({
     route,
@@ -147,7 +147,7 @@ export function NavigationProvider({ children, initialRoute = "servers" }: { chi
     clearIntent: () => setIntent(null),
     setRouteDirty,
     confirmRouteChange,
-    cancelRouteChange: () => setPending(null)
+    cancelRouteChange: () => { setPending(null); setIntent(null); }
   }), [route, serverName, projectSelection, focusInstalledAddons, intent, pending, go, applyRoute, routeDirty, confirmRouteChange]);
 
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;

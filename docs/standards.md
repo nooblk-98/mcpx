@@ -19,7 +19,7 @@ Agent Skills specification. Unknown frontmatter fields are preserved. YAML field
 order, quoted strings, multiline descriptions, and CRLF are accepted.
 
 `mcpx skill install <source> --skill <name>` installs a local directory or a skill
-from a Git repository. In the desktop app, open **Add-ons → Skills** and choose
+from a Git repository. In the desktop app, open **Skills** and choose
 **Install…** to install from a source.
 Customization copies supporting files and updates the frontmatter name when renamed.
 Skills are projected as directories, including in clients that previously received
