@@ -35,6 +35,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       release_body: ${{ steps.meta.outputs.release_body }}
+      previous_tag: ${{ steps.meta.outputs.previous_tag }}
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -88,12 +89,16 @@ jobs:
 
           VERSION=$(bun .github/scripts/release-coordinator.mjs next-version --include-cli "$INCLUDE_CLI" --include-desktop "$INCLUDE_DESKTOP")
           TAG="v${VERSION}"
+          # Release tags can sit on version-bump commits that are not on main, so
+          # GitHub cannot be left to pick the comparison base for release notes.
+          PREVIOUS_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n1)
           RELEASE_BODY=$(bun .github/scripts/release-coordinator.mjs release-body --include-cli "$INCLUDE_CLI" --include-desktop "$INCLUDE_DESKTOP" --version "$VERSION")
 
           echo "include_cli=${INCLUDE_CLI}" >> "$GITHUB_OUTPUT"
           echo "include_desktop=${INCLUDE_DESKTOP}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=${PREVIOUS_TAG}" >> "$GITHUB_OUTPUT"
           {
             echo "release_body<<EOF"
             echo "$RELEASE_BODY"
@@ -679,6 +684,8 @@ jobs:
         with:
           tag_name: ${{ needs.orchestrate.outputs.tag }}
           body: ${{ needs.orchestrate.outputs.release_body }}
+          generate_release_notes: true
+          previous_tag: ${{ needs.orchestrate.outputs.previous_tag }}
           draft: false
           make_latest: ${{ needs.orchestrate.outputs.include_desktop }}
           overwrite_files: true
