@@ -111,8 +111,8 @@ export function NavigationProvider({ children, initialRoute = "servers" }: { chi
     const parsed = parseNavigation(raw);
     if (!parsed) return;
     go(parsed.route, parsed.serverName);
-    if (parsed.intent && !(routeDirty && parsed.route !== route)) setIntent(parsed.intent);
-  }), [go, routeDirty, route]);
+    if (parsed.intent) setIntent(parsed.intent);
+  }), [go]);
 
   const value = useMemo<NavigationState>(() => ({
     route,
