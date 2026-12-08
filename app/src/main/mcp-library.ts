@@ -35,6 +35,17 @@ const catalogSchema = z.object({
 });
 type Catalog = z.infer<typeof catalogSchema>;
 
+// Command entries run a program on this computer, so they are read only from the
+// copy shipped with the app. catalogSchema drops them from every other catalog.
+const commandSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  command: z.string().trim().min(1),
+  args: z.array(z.string()).optional()
+});
+
 interface StoredSource { id: string; url: string; name?: string; enabled: boolean }
 interface Store { sources: StoredSource[] }
 interface CacheEntry { fetchedAt: number; catalog: Catalog }
@@ -135,6 +146,13 @@ function bundled(): Catalog {
   return catalogSchema.parse(bundledCatalog);
 }
 
+function bundledCommands(): McpLibraryEntry[] {
+  return (bundledCatalog.servers as unknown[]).flatMap((server) => {
+    const parsed = commandSchema.safeParse(server);
+    return parsed.success ? [{ ...parsed.data, sources: [BUILT_IN_LIBRARY_ID] }] : [];
+  });
+}
+
 async function loadSource(source: StoredSource, refresh: boolean): Promise<{ catalog?: Catalog; view: McpLibrarySource }> {
   const builtIn = source.id === BUILT_IN_LIBRARY_ID;
   const view: McpLibrarySource = {
@@ -173,7 +191,12 @@ export async function browseMcpLibrary(refresh = false): Promise<McpLibraryRepor
   const store = loadStore();
   const results = await Promise.all(store.sources.map((source) => loadSource(source, refresh)));
   const byUrl = new Map<string, McpLibraryEntry>();
+  const commands: McpLibraryEntry[] = [];
   for (const { catalog, view } of results) {
+    if (view.builtIn && view.enabled) {
+      commands.push(...bundledCommands());
+      view.serverCount = (view.serverCount ?? 0) + commands.length;
+    }
     for (const server of catalog?.servers ?? []) {
       const key = server.url.replace(/\/+$/, "").toLowerCase();
       const existing = byUrl.get(key);
@@ -192,7 +215,7 @@ export async function browseMcpLibrary(refresh = false): Promise<McpLibraryRepor
       });
     }
   }
-  const entries = [...byUrl.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const entries = [...byUrl.values(), ...commands].sort((a, b) => a.name.localeCompare(b.name));
   return { entries, sources: results.map((r) => r.view) };
 }
 

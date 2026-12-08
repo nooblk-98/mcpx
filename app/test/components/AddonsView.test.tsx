@@ -497,3 +497,16 @@ describe("Add-ons: self-hosted library servers", () => {
     await waitFor(() => expect(api.servers.add).toHaveBeenCalledWith({ name: "n8n", spec: { transport: "http", url: "https://n8n.acme.com/mcp-server/http" } }));
   });
 });
+
+describe("Add-ons: local command library servers", () => {
+  const openmausbot = { id: "openmausbot", name: "OpenMausBot", description: "Bots", category: "Automation", command: "openmausbot", args: ["mcp"], sources: ["mcpx"] };
+
+  it("installs the entry as a stdio server", async () => {
+    api = installApi((mock) => mock.mcpLibrary.browse.mockResolvedValue({ entries: [openmausbot], sources: [builtIn] }));
+    renderWithProviders(<AddonsView />);
+    const list = await screen.findByRole("list", { name: "MCP library" });
+    expect(within(list).getByText("Bots · openmausbot mcp")).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(api.servers.add).toHaveBeenCalledWith({ name: "openmausbot", spec: { transport: "stdio", command: "openmausbot", args: ["mcp"] } }));
+  });
+});
