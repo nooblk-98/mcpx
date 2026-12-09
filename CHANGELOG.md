@@ -5,10 +5,33 @@ All notable changes to this fork are recorded here. The format follows
 semantic versioning. Desktop and CLI share one version stream, computed at
 release time.
 
-## [Unreleased]
+Releases after `0.1.129` are described on the
+[Releases page](https://github.com/nooblk-98/mcpx/releases), with notes generated
+from merged pull requests.
 
-Changes on `fix/audit-hardening` after `0.1.3`, addressing the architecture and
-code/security audits.
+## [0.1.129] - 2026-12-08
+
+### Added
+
+- A **Skills** page in the desktop sidebar. The skills list and skill browser
+  moved there from Add-ons, and unsaved skill edits now ask before being
+  discarded when you switch pages.
+
+### Fixed
+
+- Reuse cached npm plugins instead of missing the cache, and verify that the
+  package fetched matches the version and integrity that were resolved.
+
+## [0.1.128] - 2026-12-08
+
+### Added
+
+- OpenMausBot in the MCP library. The library can now install local command
+  servers, taken only from the catalog bundled with the app.
+
+## [0.1.127] - 2026-12-07
+
+Changes after `0.1.3`, addressing the architecture and code/security audits.
 
 ### Security
 
