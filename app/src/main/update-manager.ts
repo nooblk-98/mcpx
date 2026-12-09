@@ -22,12 +22,12 @@ export function updateCheckResult(
     case "update-available":
       return {
         status: "available",
-        message: `${named} found. Downloading now and it will install on the next restart.`
+        message: `${named} found. Downloading now; the app will restart to install it.`
       };
     case "update-not-available":
       return { status: "up-to-date", message: "You're already on the latest version." };
     case "update-downloaded":
-      return { status: "downloaded", message: `${named} is ready. Restart to install it.` };
+      return { status: "downloaded", message: `${named} is ready. Restarting to install it.` };
   }
 }
 
@@ -39,6 +39,21 @@ let pendingUpdateVersion: string | undefined;
 let downloaded: { version?: string } | null = null;
 let pendingCheck: Promise<UpdateCheckResult> | null = null;
 let beforeQuitAndInstall: (() => void) | null = null;
+/** Set by a manual "Check for updates": install as soon as the download finishes. */
+let installWhenDownloaded = false;
+/** Gives the UI a moment to show the result before the app quits. */
+const INSTALL_NOW_DELAY_MS = 1500;
+let installTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Schedules one restart to install; repeated clicks must not queue up several quits. */
+function scheduleInstallNow(): void {
+  if (installTimer) return;
+  installTimer = setTimeout(() => {
+    installTimer = null;
+    quitAndInstallUpdate();
+  }, INSTALL_NOW_DELAY_MS);
+  installTimer.unref?.();
+}
 
 /**
  * Registers the app's coordinated quit preparation (mark the app as quitting,
@@ -108,6 +123,7 @@ function settlePending(result: UpdateCheckResult): void {
 function runUpdaterCheck(manualCheck?: Promise<UpdateCheckResult>): void {
   const handleFailure = (error: unknown) => {
     if (manualCheck && pendingCheck === manualCheck) {
+      installWhenDownloaded = false;
       settlePending({ status: "error", message: `Update check failed: ${error instanceof Error ? error.message : String(error)}` });
     } else {
       captureUpdate("check", "failure", "update_check_failed");
@@ -139,12 +155,14 @@ function ensureInitialized(): void {
 
   autoUpdater.on("update-not-available", () => {
     pendingUpdateVersion = undefined;
+    installWhenDownloaded = false;
     captureUpdate("check", "success");
     settlePending(updateCheckResult("update-not-available"));
   });
 
   autoUpdater.on("error", (error) => {
     pendingUpdateVersion = undefined;
+    installWhenDownloaded = false;
     captureUpdate("check", "failure", "update_check_failed");
     settlePending({ status: "error", message: `Update check failed: ${error.message}` });
   });
@@ -155,6 +173,11 @@ function ensureInitialized(): void {
     downloaded = { version: targetVersion };
     captureUpdate("install", "success", undefined, targetVersion);
     settlePending(updateCheckResult("update-downloaded", targetVersion));
+    if (installWhenDownloaded) {
+      installWhenDownloaded = false;
+      scheduleInstallNow();
+      return;
+    }
     void dialog.showMessageBox({
       type: "info",
       buttons: ["Restart now", "Later"],
@@ -222,8 +245,12 @@ export function checkForUpdatesNow(): Promise<UpdateCheckResult> {
   ensureInitialized();
 
   if (downloaded) {
+    // Already downloaded (for example by a background check): install now.
+    scheduleInstallNow();
     return Promise.resolve(updateCheckResult("update-downloaded", downloaded.version));
   }
+
+  installWhenDownloaded = true;
 
   if (pendingCheck) {
     return pendingCheck;
@@ -235,6 +262,7 @@ export function checkForUpdatesNow(): Promise<UpdateCheckResult> {
   pendingCheck = check;
   pendingTimeout = setTimeout(() => {
     if (pendingCheck !== check) return;
+    installWhenDownloaded = false;
     captureUpdate("check", "failure", "update_check_timeout");
     settlePending({ status: "error", message: "Update check timed out." });
   }, 30_000);
@@ -254,6 +282,11 @@ export function disposeUpdateManager(): void {
   }
   pendingUpdateVersion = undefined;
   downloaded = null;
+  installWhenDownloaded = false;
+  if (installTimer) {
+    clearTimeout(installTimer);
+    installTimer = null;
+  }
   beforeQuitAndInstall = null;
   initialized = false;
 }
