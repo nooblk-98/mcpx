@@ -512,7 +512,7 @@ describe("sync engine", () => {
       mcp_servers?: Record<string, { command?: string; url?: string }>;
     };
     expect(codexDoc.mcp_servers?.stitch).toBeUndefined();
-    expect(codexDoc.mcp_servers?.["stitch (mcpx)"]?.url).toContain("upstream=stitch");
+    expect(codexDoc.mcp_servers?.stitch__mcpx?.url).toContain("upstream=stitch");
 
     const vscodePath = path.join(env.root, "Library", "Application Support", "Code", "User", "mcp.json");
     const vscodeDoc = JSON.parse(fs.readFileSync(vscodePath, "utf8")) as {
@@ -605,7 +605,7 @@ describe("sync engine", () => {
       mcp_servers?: Record<string, { url?: string }>;
     };
     expect(codexDoc.mcp_servers?.shared).toBeUndefined();
-    expect(codexDoc.mcp_servers?.["shared (mcpx)"]?.url).toContain("upstream=shared");
+    expect(codexDoc.mcp_servers?.shared__mcpx?.url).toContain("upstream=shared");
 
     const vscodeDoc = JSON.parse(fs.readFileSync(vscodePath, "utf8")) as {
       servers: Record<string, { url?: string }>;
@@ -656,7 +656,7 @@ describe("sync engine", () => {
       mcp_servers?: Record<string, { command?: string; url?: string }>;
     };
     expect(codexDoc.mcp_servers?.stitch?.command).toBe("npx");
-    expect(codexDoc.mcp_servers?.["stitch (mcpx)"]?.url).toContain("upstream=stitch");
+    expect(codexDoc.mcp_servers?.stitch__mcpx?.url).toContain("upstream=stitch");
   });
 
   it("never re-imports managed mcpx projections from client configs", () => {
@@ -797,7 +797,7 @@ describe("sync engine", () => {
     const codexDoc = parse(fs.readFileSync(codexPath, "utf8")) as {
       mcp_servers?: Record<string, { enabled?: boolean; url?: string }>;
     };
-    expect(codexDoc.mcp_servers?.["vercel (mcpx)"]).toBeUndefined();
+    expect(codexDoc.mcp_servers?.vercel__mcpx).toBeUndefined();
   });
 
   it("imports disabled unmanaged entries and preserves the disabled state", () => {

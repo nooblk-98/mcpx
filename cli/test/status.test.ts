@@ -81,7 +81,7 @@ describe("status report", () => {
         codex: {
           configPath: "/Users/test/.codex/config.toml",
           entries: {
-            "vercel (mcpx)": {
+            vercel__mcpx: {
               fingerprint: "sha2",
               lastSyncedAt: "2026-02-15T00:00:01.000Z"
             }

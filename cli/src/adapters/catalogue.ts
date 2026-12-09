@@ -163,8 +163,8 @@ function proxyBridgeEntry(entry: ManagedGatewayEntry): JsonObject {
   };
 }
 
-// Pi only allows letters, digits, '_' and '-' in MCP server names.
-function piManagedName(name: string): string {
+// Pi and Codex only allow letters, digits, '_' and '-' in MCP server names.
+function safeManagedName(name: string): string {
   return `${name.replace(/[^A-Za-z0-9_-]/g, "_")}__mcpx`;
 }
 
@@ -319,6 +319,7 @@ export const CLIENT_CATALOGUE: ClientDefinition[] = [
     importEntry: (entry, disabled) => Array.isArray(entry.command)
       ? "Entry could not be mapped to an mcpx server."
       : mapStandardEntry(entry, disabled, { enabled: "enabled-flag" }),
+    managedName: safeManagedName,
     // Codex reads the shared Agent Skills location; ~/.codex/skills is its legacy one.
     skillsDir: (ctx) => homePath(ctx, ".agents", "skills"),
     skillsLayout: "dir",
@@ -486,7 +487,7 @@ export const CLIENT_CATALOGUE: ClientDefinition[] = [
       types: { http: ["http", "remote", "streamable-http"], stdio: ["local", "stdio"] },
       enabled: "enabled-flag"
     }),
-    managedName: piManagedName,
+    managedName: safeManagedName,
     syncBlocker: piSyncBlocker,
     skillsDir: (ctx) => homePath(ctx, ".pi", "agent", "skills"),
     skillsLayout: "dir",
