@@ -135,7 +135,7 @@ describe("update manager", () => {
     expect(updateCheckResult("update-not-available").status).toBe("up-to-date");
     expect(updateCheckResult("update-downloaded", "1.2.3")).toEqual({
       status: "downloaded",
-      message: "Update 1.2.3 is ready. Restart to install it."
+      message: "Update 1.2.3 is ready. Restarting to install it."
     });
   });
 
@@ -149,7 +149,7 @@ describe("update manager", () => {
 
     await expect(checkForUpdatesNow()).resolves.toEqual({
       status: "downloaded",
-      message: "Update 1.2.3 is ready. Restart to install it."
+      message: "Update 1.2.3 is ready. Restarting to install it."
     });
     expect(checkForUpdatesMock).toHaveBeenCalledTimes(1);
   });
@@ -164,9 +164,80 @@ describe("update manager", () => {
 
     expect(result).toEqual({
       status: "available",
-      message: "Update 1.2.3 found. Downloading now and it will install on the next restart."
+      message: "Update 1.2.3 found. Downloading now; the app will restart to install it."
     });
     expect(checkForUpdatesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("installs right after download when the update came from a manual check", async () => {
+    const { checkForUpdatesNow } = await import("../../src/main/update-manager");
+    const { autoUpdater } = await import("electron-updater");
+
+    const first = checkForUpdatesNow();
+    triggerEvent("update-available", { version: "1.2.3" });
+    await first;
+    triggerEvent("update-downloaded", { version: "1.2.3" });
+
+    expect(showMessageBoxMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it("installs an already downloaded update when the user checks manually", async () => {
+    const { setAutoUpdateEnabled, checkForUpdatesNow } = await import("../../src/main/update-manager");
+    const { autoUpdater } = await import("electron-updater");
+
+    setAutoUpdateEnabled(true);
+    triggerEvent("update-downloaded", { version: "1.2.3" });
+    await expect(checkForUpdatesNow()).resolves.toMatchObject({ status: "downloaded" });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not install a later background download after a manual check found nothing", async () => {
+    const { checkForUpdatesNow, setAutoUpdateEnabled } = await import("../../src/main/update-manager");
+    const { autoUpdater } = await import("electron-updater");
+
+    const manual = checkForUpdatesNow();
+    triggerEvent("update-not-available");
+    await manual;
+    setAutoUpdateEnabled(true);
+    triggerEvent("update-downloaded", { version: "2.0.0" });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(showMessageBoxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not install a later background download after a manual check failed", async () => {
+    checkForUpdatesMock.mockRejectedValueOnce(new Error("network unavailable"));
+    const { checkForUpdatesNow, setAutoUpdateEnabled } = await import("../../src/main/update-manager");
+    const { autoUpdater } = await import("electron-updater");
+
+    await expect(checkForUpdatesNow()).resolves.toMatchObject({ status: "error" });
+    setAutoUpdateEnabled(true);
+    triggerEvent("update-downloaded", { version: "2.0.0" });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(showMessageBoxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not install a later background download after a manual check timed out", async () => {
+    const { checkForUpdatesNow, setAutoUpdateEnabled } = await import("../../src/main/update-manager");
+    const { autoUpdater } = await import("electron-updater");
+    checkForUpdatesMock.mockReturnValueOnce(new Promise(() => undefined));
+
+    const manual = checkForUpdatesNow();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(manual).resolves.toMatchObject({ status: "error" });
+    setAutoUpdateEnabled(true);
+    triggerEvent("update-downloaded", { version: "2.0.0" });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(showMessageBoxMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns latest-version status when no update is available", async () => {

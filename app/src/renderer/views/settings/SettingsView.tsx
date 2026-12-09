@@ -359,8 +359,8 @@ function UpdatesSection({ settings }: { settings: DesktopSettings }) {
   });
   const fallback: Record<string, string> = {
     "up-to-date": "You're on the latest version.",
-    available: "An update is downloading.",
-    downloaded: `An update is ready. It installs the next time ${DESKTOP_PRODUCT_NAME} restarts.`,
+    available: "An update is downloading. The app will restart to install it.",
+    downloaded: `An update is ready. ${DESKTOP_PRODUCT_NAME} is restarting to install it.`,
     error: "Couldn't check for updates.",
     unsupported: "Updates aren't available for this build."
   };
@@ -375,7 +375,7 @@ function UpdatesSection({ settings }: { settings: DesktopSettings }) {
       </SettingRow>
       <SettingRow
         label="Check now"
-        description="Look for a newer version right away."
+        description="Look for a newer version and install it right away."
         control={<Button size="sm" icon={Download} loading={check.pending} onClick={() => void check.run()}>Check for updates</Button>}
       >
         {check.error && <InlineAlert tone="danger" onDismiss={check.reset}>{check.error}</InlineAlert>}

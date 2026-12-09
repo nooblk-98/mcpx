@@ -350,6 +350,13 @@ describe("SettingsView", () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
+  it("falls back to the restart-to-install wording when an update result has no message", async () => {
+    api.app.checkForUpdates.mockResolvedValue({ status: "available", message: "" });
+    renderWithProviders(<SettingsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check for updates" }));
+    expect(await screen.findByText("An update is downloading. The app will restart to install it.")).toBeInTheDocument();
+  });
+
   it("keeps gateway port and process id in the Advanced section", async () => {
     renderWithProviders(<SettingsView />);
     expect(await screen.findByText(/Listening on port 37373 · process 4242/)).toBeInTheDocument();
