@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { PluginCache } from "../src/core/plugin-cache.js";
+import { PluginCache, formatNpmIdentity, parseNpmIdentity } from "../src/core/plugin-cache.js";
 import { getPluginCacheRoot } from "../src/core/paths.js";
 import { PluginDataManager } from "../src/core/plugin-data.js";
 import { PluginLifecycle } from "../src/core/plugin-lifecycle.js";
@@ -226,6 +226,114 @@ fi
       if (oldPathAlt === undefined) delete process.env.Path; else process.env.Path = oldPathAlt;
       if (oldArchive === undefined) delete process.env.FIXTURE_TGZ; else process.env.FIXTURE_TGZ = oldArchive;
     }
+  });
+
+  it("does not leave a partial local cache entry behind when a copy fails", async () => {
+    const pluginRoot = path.join(env.root, "atomic-local");
+    fs.mkdirSync(pluginRoot, { recursive: true });
+    for (const name of ["one.txt", "two.txt", "three.txt"]) {
+      fs.writeFileSync(path.join(pluginRoot, name), name);
+    }
+
+    const cache = new PluginCache();
+    const source = parseSource(pluginRoot);
+    source.resolvedSha = await cache.resolveSha(source);
+
+    const originalCopy = fs.copyFileSync;
+    let copies = 0;
+    const copy = spyOn(fs, "copyFileSync").mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      copies += 1;
+      if (copies === 2) throw new Error("simulated copy failure");
+      return originalCopy(from, to);
+    }) as typeof fs.copyFileSync);
+    try {
+      await expect(cache.fetch(source, "atomic")).rejects.toThrow("simulated copy failure");
+    } finally {
+      copy.mockRestore();
+    }
+
+    expect(fs.readdirSync(getPluginCacheRoot()).filter((name) => name.startsWith("mcpx-acquire-"))).toEqual([]);
+    const retried = await cache.fetch(source, "atomic");
+    expect(fs.readdirSync(retried.root).sort()).toEqual(["one.txt", "three.txt", "two.txt"]);
+    expect(fs.readFileSync(path.join(retried.root, "two.txt"), "utf8")).toBe("two.txt");
+  });
+
+  it("does not leave a partial npm cache entry behind when extraction fails", async () => {
+    const fixture = path.join(env.root, "fixture");
+    fs.mkdirSync(fixture);
+    fs.writeFileSync(path.join(fixture, "one.txt"), "one");
+    fs.writeFileSync(path.join(fixture, "two.txt"), "two");
+
+    const bin = path.join(env.root, "bin");
+    fs.mkdirSync(bin);
+    const npmScript = path.join(bin, "npm");
+    fs.writeFileSync(npmScript, `#!/bin/sh
+dest=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--pack-destination" ]; then shift; dest="$1"; fi
+  shift
+done
+: > "$dest/fake.tgz"
+printf '%s\\n' '[{"filename":"fake.tgz","version":"1.0.0","integrity":"unverified"}]'
+`);
+    const tarScript = path.join(bin, "tar");
+    fs.writeFileSync(tarScript, `#!/bin/sh
+target=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-C" ]; then shift; target="$1"; fi
+  shift
+done
+if [ -f "$FIXTURE_MARKER" ]; then
+  cp "$FIXTURE_DIR/one.txt" "$target/one.txt"
+  cp "$FIXTURE_DIR/two.txt" "$target/two.txt"
+  exit 0
+fi
+: > "$FIXTURE_MARKER"
+printf partial > "$target/partial.txt"
+exit 1
+`);
+    fs.chmodSync(npmScript, 0o755);
+    fs.chmodSync(tarScript, 0o755);
+
+    const originalPath = process.env.PATH;
+    const originalPathAlt = process.env.Path;
+    const originalFixture = process.env.FIXTURE_DIR;
+    const originalMarker = process.env.FIXTURE_MARKER;
+    process.env.PATH = `${bin}${path.delimiter}${originalPath ?? ""}`;
+    process.env.Path = process.env.PATH;
+    process.env.FIXTURE_DIR = fixture;
+    process.env.FIXTURE_MARKER = path.join(env.root, "tar-ran");
+    try {
+      const cache = new PluginCache();
+      const source = parseSource("npm:atomic-npm");
+      source.resolvedSha = "npm-1.0.0-unverified";
+      await expect(cache.fetch(source, "atomic-npm")).rejects.toThrow();
+
+      expect(fs.readdirSync(getPluginCacheRoot()).filter((name) => name.startsWith("mcpx-acquire-"))).toEqual([]);
+      const retried = await cache.fetch(source, "atomic-npm");
+      expect(fs.readdirSync(retried.root).sort()).toEqual(["one.txt", "two.txt"]);
+      expect(fs.readFileSync(path.join(retried.root, "two.txt"), "utf8")).toBe("two");
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
+      if (originalPathAlt === undefined) delete process.env.Path; else process.env.Path = originalPathAlt;
+      if (originalFixture === undefined) delete process.env.FIXTURE_DIR; else process.env.FIXTURE_DIR = originalFixture;
+      if (originalMarker === undefined) delete process.env.FIXTURE_MARKER; else process.env.FIXTURE_MARKER = originalMarker;
+    }
+  });
+
+  it("round-trips npm identities without changing the stored format", () => {
+    const cases = [
+      { version: "1.0.0", integrity: "sha512-abc+/def==" },
+      { version: "1.0.0-beta.1", integrity: "sha512-fixture+/=" },
+      { version: "2.0.0-rc.1", integrity: "unverified" }
+    ];
+    for (const { version, integrity } of cases) {
+      const identity = formatNpmIdentity(version, integrity);
+      expect(identity).toBe(`npm-${version}-${integrity}`);
+      expect(parseNpmIdentity(identity)).toEqual({ version, integrity });
+    }
+    expect(parseNpmIdentity("sha512-not-npm")).toBeNull();
+    expect(parseNpmIdentity("npm-")).toBeNull();
   });
 
   it("keeps a local cache directory short when the source path is long", async () => {

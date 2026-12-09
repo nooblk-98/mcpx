@@ -1,4 +1,6 @@
-export type DesktopTab = "overview" | "harnesses" | "activity" | "servers" | "projects" | "plugins" | "skills" | "settings";
+export const DESKTOP_TABS = ["overview", "harnesses", "activity", "servers", "projects", "plugins", "skills", "settings"] as const;
+
+export type DesktopTab = (typeof DESKTOP_TABS)[number];
 
 export interface DesktopSettings {
   autoUpdateEnabled: boolean;

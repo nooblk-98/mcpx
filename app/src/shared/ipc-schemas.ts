@@ -4,8 +4,9 @@
  * lock-step with the argument tuple declared in `ipc-contract.ts`.
  */
 import { z } from "zod";
+import { DESKTOP_TABS } from "./desktop-settings";
 import { DASHBOARD_ROUTES, IPC } from "./ipc-channels";
-import type { InvokeChannel, IpcArgs } from "./ipc-contract";
+import { type InvokeChannel, type IpcArgs, TELEMETRY_TABS } from "./ipc-contract";
 
 const name = z.string().trim().min(1, "Name must not be empty");
 const nonEmpty = z.string().min(1);
@@ -33,8 +34,8 @@ export const serverSpecSchema = z.discriminatedUnion("transport", [httpSpecSchem
 
 const secretsSchema = z.record(secretName, z.string()).optional();
 const pluginComponent = z.enum(["mcpServers", "skills", "hooks", "agents", "commands"]);
-const desktopTab = z.enum(["overview", "harnesses", "activity", "servers", "projects", "plugins", "skills", "settings"]);
-const telemetryTab = z.enum(["servers", "projects", "plugins", "settings"]);
+const desktopTab = z.enum(DESKTOP_TABS);
+const telemetryTab = z.enum(TELEMETRY_TABS);
 
 const adoptionItemShape = z.object({
   id: z.string(),

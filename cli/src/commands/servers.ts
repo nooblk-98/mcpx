@@ -11,6 +11,7 @@ import { addServer, removeServer, setServerEnabled, registerProject } from "../c
 import { SecretsManager } from "../core/secrets.js";
 import { fetchRegistryServerDetail, selectBestPackage, extractRequiredInputs, mapRegistryToSpec } from "../core/registry-client.js";
 import { isServerEnabled, type HttpServerSpec, type StdioServerSpec, type UpstreamServerSpec } from "../types.js";
+import { isHttpUrl } from "../util/http.js";
 import { captureTelemetryEvent, durationBucket, markTelemetryMilestone } from "../core/telemetry.js";
 import { capture } from "../core/analytics.js";
 import { clearOAuthCredentials } from "../core/oauth.js";
@@ -42,15 +43,6 @@ function parseHeader(header: string): [string, string] {
 
 function parseEnvVar(envVar: string): [string, string] {
   return parseKeyValueFlag(envVar, "env");
-}
-
-function isHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function normalizeTransport(transport: string | undefined): "auto" | "http" | "stdio" {

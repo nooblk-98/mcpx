@@ -1669,3 +1669,181 @@ describe("gateway passthrough", () => {
     expect(toolsListTokens).toEqual(["Bearer client-a-token", "Bearer client-b-token", "Bearer client-a-token"]);
   });
 });
+
+describe("gateway namespaced routing contract", () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop();
+      if (fn) {
+        await fn();
+      }
+    }
+  });
+
+  async function startRoutingUpstream(): Promise<StartedServer> {
+    return startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(Buffer.from(chunk));
+      }
+
+      const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+        id: string | number | null;
+        method: string;
+        params?: { name?: string; uri?: string };
+      };
+      if (payload.method === "server/discover") {
+        respondWithDiscover(res, payload.id);
+        return;
+      }
+
+      res.setHeader("content-type", "application/json");
+      const name = payload.params?.name ?? payload.params?.uri ?? "";
+      if (name === "boom" || name.endsWith("/boom")) {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, error: { code: -32603, message: "upstream boom" } }));
+        return;
+      }
+
+      if (payload.method === "tools/call") {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: { content: [{ type: "text", text: `tool:${name}` }] } }));
+        return;
+      }
+      if (payload.method === "prompts/get") {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: { description: "prompt", messages: [{ role: "user", content: { type: "text", text: `prompt:${name}` } }] } }));
+        return;
+      }
+      if (payload.method === "resources/read") {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: { contents: [{ uri: "file:///example.txt", text: `resource:${name}` }] } }));
+        return;
+      }
+
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: payload.id, result: {} }));
+    });
+  }
+
+  async function startRoutingGateway(): Promise<{ call: (method: string, id: number, params: Record<string, unknown>, upstream?: string) => Promise<{ status: number; payload: any }> }> {
+    const upstream = await startRoutingUpstream();
+    cleanups.push(() => closeServer(upstream.server));
+
+    const config = defaultConfig();
+    const url = `http://127.0.0.1:${upstream.port}/mcp`;
+    config.servers.alpha = { transport: "http", url };
+    config.servers.beta = { transport: "http", url };
+    saveConfig(config);
+
+    const gateway = createGatewayServer({
+      port: 0,
+      expectedToken: "test-local-token",
+      secrets: new SecretsManager()
+    });
+    await waitForListening(gateway);
+    cleanups.push(() => closeServer(gateway));
+
+    const address = gateway.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Failed to resolve gateway address.");
+    }
+
+    return {
+      call: async (method, id, params, upstreamFilter) => {
+        const suffix = upstreamFilter ? `?upstream=${encodeURIComponent(upstreamFilter)}` : "";
+        const response = await fetch(`http://127.0.0.1:${address.port}/mcp${suffix}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            Authorization: "Bearer test-local-token"
+          },
+          body: modernRpcBody(method, id, params)
+        });
+        return { status: response.status, payload: await response.json() };
+      }
+    };
+  }
+
+  it("pins the error for a call scoped to a different upstream", async () => {
+    const env = setupTempEnv("mcpx-gateway-routing-scope-");
+    cleanups.push(env.restore);
+    const { call } = await startRoutingGateway();
+
+    const tool = await call("tools/call", 1, { name: "beta.echo", arguments: {} }, "alpha");
+    expect(tool.payload.error).toEqual({
+      code: -32602,
+      message: "Tool belongs to upstream beta, but request is scoped to alpha."
+    });
+
+    const prompt = await call("prompts/get", 2, { name: "beta.prompt" }, "alpha");
+    expect(prompt.payload.error).toEqual({
+      code: -32602,
+      message: "Prompt belongs to upstream beta, but request is scoped to alpha."
+    });
+
+    const resource = await call("resources/read", 3, { uri: "mcpx://beta/file" }, "alpha");
+    expect(resource.payload.error).toEqual({
+      code: -32602,
+      message: "Resource belongs to upstream beta, but request is scoped to alpha."
+    });
+  });
+
+  it("pins the error for an unnamespaced call", async () => {
+    const env = setupTempEnv("mcpx-gateway-routing-namespace-");
+    cleanups.push(env.restore);
+    const { call } = await startRoutingGateway();
+
+    const tool = await call("tools/call", 1, { name: "echo", arguments: {} });
+    expect(tool.payload.error).toEqual({
+      code: -32602,
+      message: "Tool name must be namespaced as <server>.<tool>."
+    });
+
+    const prompt = await call("prompts/get", 2, { name: "prompt" });
+    expect(prompt.payload.error).toEqual({
+      code: -32602,
+      message: "Prompt name must be namespaced as <server>.<prompt>."
+    });
+
+    const resource = await call("resources/read", 3, { uri: "not-namespaced" });
+    expect(resource.payload.error).toEqual({
+      code: -32602,
+      message: "Resource URI must be namespaced (mcpx://<server>/<encoded-uri>).",
+      data: { uri: "not-namespaced" }
+    });
+  });
+
+  it("pins the error for a failed upstream call", async () => {
+    const env = setupTempEnv("mcpx-gateway-routing-failure-");
+    cleanups.push(env.restore);
+    const { call } = await startRoutingGateway();
+
+    const tool = await call("tools/call", 1, { name: "alpha.boom", arguments: {} }, "alpha");
+    expect(tool.payload.error.code).toBe(-32000);
+    expect(tool.payload.error.data).toEqual({ mcpxCode: "upstream_error", upstream: "alpha" });
+    expect(tool.payload.error.message).toContain("upstream boom");
+
+    const prompt = await call("prompts/get", 2, { name: "alpha.boom" }, "alpha");
+    expect(prompt.payload.error.code).toBe(-32000);
+    expect(prompt.payload.error.data).toEqual({ mcpxCode: "upstream_error", upstream: "alpha" });
+    expect(prompt.payload.error.message).toContain("upstream boom");
+
+    const resource = await call("resources/read", 3, { uri: "mcpx://alpha/boom" }, "alpha");
+    expect(resource.payload.error.code).toBe(-32000);
+    expect(resource.payload.error.data).toEqual({ mcpxCode: "upstream_error", upstream: "alpha" });
+    expect(resource.payload.error.message).toContain("upstream boom");
+  });
+
+  it("pins successful routing for all three methods", async () => {
+    const env = setupTempEnv("mcpx-gateway-routing-success-");
+    cleanups.push(env.restore);
+    const { call } = await startRoutingGateway();
+
+    const tool = await call("tools/call", 1, { name: "alpha.echo", arguments: {} }, "alpha");
+    expect(tool.payload.result.content).toEqual([{ type: "text", text: "tool:echo" }]);
+
+    const prompt = await call("prompts/get", 2, { name: "alpha.prompt" }, "alpha");
+    expect(prompt.payload.result.messages).toEqual([{ role: "user", content: { type: "text", text: "prompt:prompt" } }]);
+
+    const resource = await call("resources/read", 3, { uri: "mcpx://alpha/file" }, "alpha");
+    expect(resource.payload.result.contents).toEqual([{ uri: "file:///example.txt", text: "resource:file" }]);
+  });
+});

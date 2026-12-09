@@ -1,4 +1,5 @@
 import type { UpstreamServerSpec } from "../types.js";
+import { isHttpUrl } from "../util/http.js";
 
 export function tokenizeCommandLine(command: string): string[] {
   const tokens: string[] = [];
@@ -56,15 +57,6 @@ export function tokenizeCommandLine(command: string): string[] {
   }
 
   return tokens;
-}
-
-function isHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function parseKeyValueFlag(value: string, label: string): [string, string] {

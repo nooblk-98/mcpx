@@ -3,11 +3,10 @@ import path from "node:path";
 import { app } from "electron";
 import {
   DEFAULT_DESKTOP_SETTINGS,
+  DESKTOP_TABS,
   type DesktopSettings,
   type DesktopSettingsPatch
 } from "../shared/desktop-settings";
-
-const VALID_TABS = ["overview", "harnesses", "activity", "servers", "projects", "plugins", "skills", "settings"] as const;
 
 function settingsPath(): string {
   return path.join(app.getPath("userData"), "settings.json");
@@ -20,7 +19,7 @@ function normalizeSettings(value: unknown): DesktopSettings {
 
   const activeTab = (partial as { activeTab?: string }).activeTab;
   const normalizedTab = typeof activeTab === "string" &&
-    VALID_TABS.includes(activeTab as typeof VALID_TABS[number])
+    DESKTOP_TABS.includes(activeTab as typeof DESKTOP_TABS[number])
     ? activeTab
     : "overview";
 

@@ -1013,6 +1013,111 @@ async function handleListPrompts(
   };
 }
 
+type ResolvedNamespacedCall =
+  | { response: JsonRpcResponse }
+  | { upstream: UpstreamServerRuntime; upstreamParams: Record<string, unknown>; rewriteResources: boolean };
+
+function resolveNamespacedCall(
+  method: "tools/call" | "resources/read" | "prompts/get",
+  params: Record<string, unknown>,
+  id: string | number | null,
+  upstreams: Map<string, UpstreamServerRuntime>,
+  flattenedUpstream: UpstreamServerRuntime | null,
+  upstreamFilter?: string
+): ResolvedNamespacedCall {
+  if (method === "tools/call") {
+    const toolName = typeof params.name === "string" ? params.name : "";
+    const split = splitNamespacedName(toolName);
+    if (split && upstreamFilter && split.serverName !== upstreamFilter) {
+      return { response: makeError(id, -32602, `Tool belongs to upstream ${split.serverName}, but request is scoped to ${upstreamFilter}.`) };
+    }
+    let upstream: UpstreamServerRuntime | undefined;
+    let upstreamToolName = toolName;
+    if (split && upstreams.has(split.serverName)) {
+      upstream = upstreams.get(split.serverName);
+      upstreamToolName = split.upstreamName;
+    } else if (flattenedUpstream) {
+      upstream = flattenedUpstream;
+    }
+
+    if (!upstream) {
+      return { response: makeError(id, -32602, "Tool name must be namespaced as <server>.<tool>.") };
+    }
+
+    return { upstream, upstreamParams: { ...params, name: upstreamToolName }, rewriteResources: false };
+  }
+
+  if (method === "prompts/get") {
+    const promptName = typeof params.name === "string" ? params.name : "";
+    const split = splitNamespacedName(promptName);
+    if (split && upstreamFilter && split.serverName !== upstreamFilter) {
+      return { response: makeError(id, -32602, `Prompt belongs to upstream ${split.serverName}, but request is scoped to ${upstreamFilter}.`) };
+    }
+    let upstream: UpstreamServerRuntime | undefined;
+    let upstreamPromptName = promptName;
+    if (split && upstreams.has(split.serverName)) {
+      upstream = upstreams.get(split.serverName);
+      upstreamPromptName = split.upstreamName;
+    } else if (flattenedUpstream) {
+      upstream = flattenedUpstream;
+    }
+
+    if (!upstream) {
+      return { response: makeError(id, -32602, "Prompt name must be namespaced as <server>.<prompt>.") };
+    }
+
+    return { upstream, upstreamParams: { ...params, name: upstreamPromptName }, rewriteResources: false };
+  }
+
+  const uri = typeof params.uri === "string" ? params.uri : "";
+  const parsed = parseNamespacedUri(uri);
+  if (parsed && upstreamFilter && parsed.serverName !== upstreamFilter) {
+    return { response: makeError(id, -32602, `Resource belongs to upstream ${parsed.serverName}, but request is scoped to ${upstreamFilter}.`) };
+  }
+  let upstream: UpstreamServerRuntime | undefined;
+  let upstreamUri = uri;
+  if (parsed && upstreams.has(parsed.serverName)) {
+    upstream = upstreams.get(parsed.serverName);
+    upstreamUri = parsed.upstreamUri;
+  } else if (flattenedUpstream) {
+    upstream = flattenedUpstream;
+  }
+
+  if (!upstream) {
+    return { response: makeError(id, -32602, "Resource URI must be namespaced (mcpx://<server>/<encoded-uri>).", { uri }) };
+  }
+
+  return { upstream, upstreamParams: { ...params, uri: upstreamUri }, rewriteResources: !flattenedUpstream };
+}
+
+async function callNamespacedRoute(
+  upstream: UpstreamServerRuntime,
+  method: "tools/call" | "resources/read" | "prompts/get",
+  upstreamParams: Record<string, unknown>,
+  id: string | number | null,
+  secrets: SecretsManager,
+  runtime: GatewayRuntimeState,
+  clientAuthorizationHeader: string | undefined,
+  rewriteResources: boolean
+): Promise<JsonRpcResponse> {
+  try {
+    let result = await callUpstream(upstream, method, upstreamParams, id, secrets, runtime, clientAuthorizationHeader);
+    if (rewriteResources && result && typeof result === "object" && "contents" in result) {
+      const resourceResult = result as { contents: Array<Record<string, unknown>> };
+      result = { ...resourceResult, contents: resourceResult.contents.map(content => ({ ...content, ...(typeof content.uri === "string" ? { uri: gatewayResourceUri(upstream.name, content.uri) } : {}) })) };
+    }
+    runtime.upstreamErrors?.delete(diagnosticKey(upstream.name));
+    return makeResult(id, result);
+  } catch (error) {
+    if (isAuthChallenge(error)) {
+      throw error;
+    }
+    const errCode = error instanceof UpstreamError ? error.code : "upstream_error";
+    runtime.upstreamErrors?.set(diagnosticKey(upstream.name), { code: errCode, message: (error as Error).message });
+    return makeError(id, -32000, (error as Error).message, { mcpxCode: errCode, upstream: upstream.name });
+  }
+}
+
 async function routeNamespacedCall(
   config: McpxConfig,
   method: "tools/call" | "resources/read" | "prompts/get",
@@ -1031,121 +1136,21 @@ async function routeNamespacedCall(
   const upstreams = new Map(upstreamEntries.map((entry) => [entry.name, entry]));
   const flattenedUpstream = upstreamEntries.length === 1 ? upstreamEntries[0] : null;
 
-  if (method === "tools/call") {
-    const toolName = typeof params.name === "string" ? params.name : "";
-    const split = splitNamespacedName(toolName);
-    if (split && upstreamFilter && split.serverName !== upstreamFilter) {
-      return makeError(id, -32602, `Tool belongs to upstream ${split.serverName}, but request is scoped to ${upstreamFilter}.`);
-    }
-    let upstream: UpstreamServerRuntime | undefined;
-    let upstreamToolName = toolName;
-    if (split && upstreams.has(split.serverName)) {
-      upstream = upstreams.get(split.serverName);
-      upstreamToolName = split.upstreamName;
-    } else if (flattenedUpstream) {
-      upstream = flattenedUpstream;
-    }
-
-    if (!upstream) {
-      return makeError(id, -32602, "Tool name must be namespaced as <server>.<tool>.");
-    }
-
-    const upstreamParams = {
-      ...params,
-      name: upstreamToolName
-    };
-
-    try {
-      const result = await callUpstream(upstream, method, upstreamParams, id, secrets, runtime, clientAuthorizationHeader);
-      runtime.upstreamErrors?.delete(diagnosticKey(upstream.name));
-      return makeResult(id, result);
-    } catch (error) {
-      if (isAuthChallenge(error)) {
-        throw error;
-      }
-      const errCode = error instanceof UpstreamError ? error.code : "upstream_error";
-      runtime.upstreamErrors?.set(diagnosticKey(upstream.name), { code: errCode, message: (error as Error).message });
-      return makeError(id, -32000, (error as Error).message, { mcpxCode: errCode, upstream: upstream.name });
-    }
+  const resolved = resolveNamespacedCall(method, params, id, upstreams, flattenedUpstream, upstreamFilter);
+  if ("response" in resolved) {
+    return resolved.response;
   }
 
-  if (method === "prompts/get") {
-    const promptName = typeof params.name === "string" ? params.name : "";
-    const split = splitNamespacedName(promptName);
-    if (split && upstreamFilter && split.serverName !== upstreamFilter) {
-      return makeError(id, -32602, `Prompt belongs to upstream ${split.serverName}, but request is scoped to ${upstreamFilter}.`);
-    }
-    let upstream: UpstreamServerRuntime | undefined;
-    let upstreamPromptName = promptName;
-    if (split && upstreams.has(split.serverName)) {
-      upstream = upstreams.get(split.serverName);
-      upstreamPromptName = split.upstreamName;
-    } else if (flattenedUpstream) {
-      upstream = flattenedUpstream;
-    }
-
-    if (!upstream) {
-      return makeError(id, -32602, "Prompt name must be namespaced as <server>.<prompt>.");
-    }
-
-    const upstreamParams = {
-      ...params,
-      name: upstreamPromptName
-    };
-
-    try {
-      const result = await callUpstream(upstream, method, upstreamParams, id, secrets, runtime, clientAuthorizationHeader);
-      runtime.upstreamErrors?.delete(diagnosticKey(upstream.name));
-      return makeResult(id, result);
-    } catch (error) {
-      if (isAuthChallenge(error)) {
-        throw error;
-      }
-      const errCode = error instanceof UpstreamError ? error.code : "upstream_error";
-      runtime.upstreamErrors?.set(diagnosticKey(upstream.name), { code: errCode, message: (error as Error).message });
-      return makeError(id, -32000, (error as Error).message, { mcpxCode: errCode, upstream: upstream.name });
-    }
-  }
-
-  const uri = typeof params.uri === "string" ? params.uri : "";
-  const parsed = parseNamespacedUri(uri);
-  if (parsed && upstreamFilter && parsed.serverName !== upstreamFilter) {
-    return makeError(id, -32602, `Resource belongs to upstream ${parsed.serverName}, but request is scoped to ${upstreamFilter}.`);
-  }
-  let upstream: UpstreamServerRuntime | undefined;
-  let upstreamUri = uri;
-  if (parsed && upstreams.has(parsed.serverName)) {
-    upstream = upstreams.get(parsed.serverName);
-    upstreamUri = parsed.upstreamUri;
-  } else if (flattenedUpstream) {
-    upstream = flattenedUpstream;
-  }
-
-  if (!upstream) {
-    return makeError(id, -32602, "Resource URI must be namespaced (mcpx://<server>/<encoded-uri>).", { uri });
-  }
-
-  const upstreamParams = {
-    ...params,
-    uri: upstreamUri
-  };
-
-  try {
-    let result = await callUpstream(upstream, method, upstreamParams, id, secrets, runtime, clientAuthorizationHeader);
-    if (!flattenedUpstream && result && typeof result === "object" && "contents" in result) {
-      const resourceResult = result as { contents: Array<Record<string, unknown>> };
-      result = { ...resourceResult, contents: resourceResult.contents.map(content => ({ ...content, ...(typeof content.uri === "string" ? { uri: gatewayResourceUri(upstream.name, content.uri) } : {}) })) };
-    }
-    runtime.upstreamErrors?.delete(diagnosticKey(upstream.name));
-    return makeResult(id, result);
-  } catch (error) {
-    if (isAuthChallenge(error)) {
-      throw error;
-    }
-    const errCode = error instanceof UpstreamError ? error.code : "upstream_error";
-    runtime.upstreamErrors?.set(diagnosticKey(upstream.name), { code: errCode, message: (error as Error).message });
-    return makeError(id, -32000, (error as Error).message, { mcpxCode: errCode, upstream: upstream.name });
-  }
+  return callNamespacedRoute(
+    resolved.upstream,
+    method,
+    resolved.upstreamParams,
+    id,
+    secrets,
+    runtime,
+    clientAuthorizationHeader,
+    resolved.rewriteResources
+  );
 }
 
 function getClientAuthorizationFromWebRequest(request: Request | undefined, expectedToken: string): string | undefined {
