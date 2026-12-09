@@ -146,7 +146,9 @@ export function managedGatewayEntryName(serverName: string): string {
 }
 
 export function isManagedGatewayProjection(entryName: string): boolean {
-  return entryName.endsWith(" (mcpx)");
+  // `(mcpx)` is the legacy/default projection; `__mcpx` is used by clients that
+  // only accept identifier-safe server names (Pi, Codex).
+  return entryName.endsWith(" (mcpx)") || entryName.endsWith("__mcpx");
 }
 
 function sortRecord(record: Record<string, string> | undefined): Record<string, string> | undefined {
